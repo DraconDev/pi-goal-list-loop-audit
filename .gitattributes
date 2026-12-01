@@ -51,6 +51,14 @@
 *.pyc -filter
 *.sqlite -filter
 *.db -filter
+**/*.env filter=dracon diff=dracon merge=dracon
+**/*.env.* filter=dracon diff=dracon merge=dracon
+**/data/keys/*.age filter=dracon diff=dracon merge=dracon
+**/keys.archive/*.age filter=dracon diff=dracon merge=dracon
+**/keys/*.age filter=dracon diff=dracon merge=dracon
+**/secrets/** filter=dracon diff=dracon merge=dracon
+*.key filter=dracon diff=dracon merge=dracon
+*.pem filter=dracon diff=dracon merge=dracon
 affiliate/.env.credentials.md filter=dracon diff=dracon merge=dracon
 apis/services/auth-api/.env.dev filter=dracon diff=dracon merge=dracon
 apis/services/billing-api/.env.dev filter=dracon diff=dracon merge=dracon
@@ -64,6 +72,9 @@ conversation-*.html filter=dracon diff=dracon merge=dracon
 conversation-*.json filter=dracon diff=dracon merge=dracon
 conversation-*.md filter=dracon diff=dracon merge=dracon
 conversation-*.txt filter=dracon diff=dracon merge=dracon
+creds.json filter=dracon diff=dracon merge=dracon
+keys.json filter=dracon diff=dracon merge=dracon
+oauth-client.json filter=dracon diff=dracon merge=dracon
 pi-session-*.html filter=dracon diff=dracon merge=dracon
 pi-session-*.json filter=dracon diff=dracon merge=dracon
 pi-session-*.md filter=dracon diff=dracon merge=dracon

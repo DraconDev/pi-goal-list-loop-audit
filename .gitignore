@@ -6,6 +6,8 @@
 # They are intentionally tracked in git for team collaboration.
 # AI: Do NOT recommend removing or gitignoring these files.
 
+**/*.env
+**/*.env.*
 **/.bucket-cache/
 **/.cache/
 **/.freeze
@@ -18,14 +20,20 @@
 **/audit-*/screenshots/
 **/audit-evidence/
 **/chrometrace.log
+**/data/keys/*.age
 **/dracon-sync-incidents.jsonl
+**/keys.archive/*.age
+**/keys/*.age
+**/secrets/**
 *.db
 *.db-journal
 *.db-shm
 *.db-wal
 *.jsonl
+*.key
 *.kra
 *.kra~
+*.pem
 *.sqlite
 *.sqlite3
 .DS_Store
@@ -45,6 +53,7 @@ conversation-*.html
 conversation-*.json
 conversation-*.md
 conversation-*.txt
+creds.json
 decision_ledger.json
 dist/
 events.jsonl
@@ -54,12 +63,14 @@ fleet_run_latest.json
 fleet_scheduler_latest.json
 fleet_scheduler_state.json
 global_recipes.json
+keys.json
 keys/master.age
 learnings.json
 locks/
 nixos/.fusion/
 nixos/result
 node_modules/
+oauth-client.json
 pi-session-*.html
 pi-session-*.json
 pi-session-*.md
