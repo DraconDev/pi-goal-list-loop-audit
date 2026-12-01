@@ -112,6 +112,7 @@ test("Antigravity receipts render consecutive sections, a title highlight and re
     const plain = stripTerminalSequences(wide);
     assert.match(plain, /Audit Report — Updated labels/);
     assert.match(wide, /\x1b\[7m/);
+    assert.match(wide, /\x1b\[4m/);
     assert.match(plain, /──────.*\n\s*1\. Changes/);
     assert.match(plain, /2\. Checks & Build Verification/);
     assert.match(plain, /3\. Next Steps/);

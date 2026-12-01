@@ -8,7 +8,7 @@ export type SummaryTone = "success" | "warning" | "error" | "accent" | "dim" | "
 /** Color describes a stated result; neutral evidence must never look passed. */
 export function summaryHeadingTone(text: string): SummaryTone {
   const heading = stripTerminalSequences(text).replace(/^#+\s*/, "").trim();
-  if (/^(?:Audit Report\b|\d+\.)/i.test(heading)) return "accent";
+  if (/^(?:Audit Report\b|\d+\.\s)/i.test(heading)) return "accent";
   if (/^(?:Aborted|Paused|Remaining|Unresolved|Follow-up items)\b/i.test(heading)) return "warning";
   if (/^(?:Failed|Disapproved|Error)\b/i.test(heading)) return "error";
   if (/^Done\b/i.test(heading)) return /without.*review|no review|impossible|skipped/i.test(heading) ? "warning" : "success";
@@ -70,8 +70,8 @@ function summaryTheme(theme: Theme, sectionTone: SummaryTone, reportStyle: boole
     heading: text => {
       const plain = stripTerminalSequences(text);
       const styled = theme.bold(theme.fg(summaryHeadingTone(plain), plain));
-      if (reportStyle && /^Audit Report — /.test(plain)) return theme.inverse(` ${styled} `);
-      return reportStyle && /^\d+\.\s/.test(plain) ? theme.underline(styled) : styled;
+      if (reportStyle && /^Audit Report — /.test(plain)) return `\x1b[7m ${styled} \x1b[27m`;
+      return reportStyle && /^\d+\.\s/.test(plain) ? `\x1b[4m${styled}\x1b[24m` : styled;
     },
     bold: text => {
       const tone = labelTone(text);
