@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { registerSummaryRenderer, summaryHeadingTone, summaryMarkdownBlocks, summaryVerificationTone } from "../extensions/summary-renderer.js";
+import { antigravitySummaryContent, registerSummaryRenderer, summaryHeadingTone, summaryMarkdownBlocks, summaryVerificationTone } from "../extensions/summary-renderer.js";
 import { MockPi } from "./harness/mock-pi.js";
 import { loadThemeFromPath } from "../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 import * as path from "node:path";
@@ -78,6 +78,17 @@ test("semantic colors distinguish outcomes, actions, unresolved work and neutral
   for (const [heading, tone] of [["Done — fixed", "success"], ["Aborted — user stopped", "warning"], ["Failed — check", "error"], ["Remaining", "warning"], ["Next", "accent"], ["Verification", "accent"], ["Final Repository State", "dim"], ["Done — without a recorded review", "warning"]]) assert.equal(summaryHeadingTone(heading!), tone);
   for (const [text, tone] of [["190 passed, 0 failures", "success"], ["10 passed, 2 failed", "error"], ["0 passed, 0 failed; not run", "warning"], ["3 passed, 1 reported", "warning"], ["Verification reported", "dim"], ["Clean exit 0", "text"]]) assert.equal(summaryVerificationTone(text!), tone);
   assert.equal(summaryVerificationTone("0 passed, 0 failed"), "text");
+});
+
+test("Antigravity projection preserves escaped pipes in verification cells", () => {
+  const projected = antigravitySummaryContent([
+    "## Verification",
+    "| Gate | Command | Result |",
+    "| --- | --- | --- |",
+    "| Unit | npm test \\| tee log | PASS |",
+  ].join("\n"));
+  assert.match(projected, /\| Unit \| PASS \| npm test \\| tee log \|/);
+  assert.doesNotMatch(projected, /\| Unit \| npm test \\| tee log \| PASS \|/);
 });
 
 test("the actual extension installer registers the terminal summary renderer", () => {

@@ -105,7 +105,7 @@ export function antigravitySummaryContent(content: string): string {
     } else if (inGateTable && /^\| --- \| --- \| --- \|$/.test(next)) {
       next = "| --- | --- | --- |";
     } else if (inGateTable && /^\|/.test(next)) {
-      const cells = next.replace(/^\|/, "").replace(/\|$/, "").split("|").map(cell => cell.trim());
+      const cells = next.replace(/^\|/, "").replace(/\|$/, "").split(/(?<!\\)\|/).map(cell => cell.trim());
       if (cells.length === 3) next = `| ${cells[0]} | ${cells[2]} | ${cells[1]} |`;
     } else if (inGateTable && next.trim() !== "") {
       inGateTable = false;
