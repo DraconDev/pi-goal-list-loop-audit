@@ -105,13 +105,13 @@ export function tableAsBullets(markdown: string): string[] {
       continue;
     }
     if (/^\|(?:\s*:?-{2,}:?\s*\|)+$/u.test(trimmed)) continue;
-    const cells = trimmed
-      .replace(/^\|/, "")
-      .replace(/\|$/, "")
-      .split("|")
-      .map((cell) => cell.trim())
+    const cells = tableRowCells(trimmed)
       .filter((cell) => cell.length > 0 && cell !== "\u2014");
     if (cells.length > 0) out.push(`- ${cells.join(" \u2014 ")}`);
   }
   return out;
+}
+
+export function tableRowCells(line: string): string[] {
+  return line.trim().replace(/^\||\|$/g, "").split(/(?<!\\)\|/).map(cell => cell.trim());
 }

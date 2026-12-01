@@ -1,7 +1,7 @@
 import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
-import { Box, Markdown, Spacer, stripTerminalSequences, truncateToWidth, type MarkdownTheme } from "@earendil-works/pi-tui";
+import { Box, Markdown, Spacer, Text, stripTerminalSequences, truncateToWidth, type MarkdownTheme } from "@earendil-works/pi-tui";
 import { compactHumanSummary } from "./human-handoff.js";
-import { CARD_SECTION, NARROW_TABLE_COLUMNS, cardSectionName, tableAsBullets } from "./card-sections.js";
+import { CARD_SECTION, NARROW_TABLE_COLUMNS, cardSectionName, tableAsBullets, tableRowCells } from "./card-sections.js";
 
 export type SummaryTone = "success" | "warning" | "error" | "accent" | "dim" | "text";
 
@@ -64,10 +64,15 @@ export function summaryMarkdownBlocks(content: string): string[] {
   return blocks;
 }
 
-function summaryTheme(theme: Theme, sectionTone: SummaryTone): MarkdownTheme {
+function summaryTheme(theme: Theme, sectionTone: SummaryTone, reportStyle: boolean): MarkdownTheme {
   const fg = (color: Parameters<Theme["fg"]>[0]) => (text: string) => theme.fg(color, text);
   return {
-    heading: text => theme.bold(theme.fg(summaryHeadingTone(text), stripTerminalSequences(text))),
+    heading: text => {
+      const plain = stripTerminalSequences(text);
+      const styled = theme.bold(theme.fg(summaryHeadingTone(plain), plain));
+      if (reportStyle && /^Audit Report — /.test(plain)) return theme.inverse(` ${styled} `);
+      return reportStyle && /^\d+\.\s/.test(plain) ? theme.underline(styled) : styled;
+    },
     bold: text => {
       const tone = labelTone(text);
       return theme.bold(tone ? theme.fg(tone, stripTerminalSequences(text)) : text);
@@ -83,46 +88,56 @@ function summaryTheme(theme: Theme, sectionTone: SummaryTone): MarkdownTheme {
 /** Display label for the durable `Summary` section (see the render loop). */
 export const SUMMARY_DISPLAY_HEADING = "What changed";
 
+const REPORT_VERIFICATION = "Checks & Build Verification";
+const REPORT_HEADINGS: Record<string, string> = {
+  [CARD_SECTION.summary]: "Changes",
+  [CARD_SECTION.whatChanged]: "Changes",
+  [CARD_SECTION.verification]: REPORT_VERIFICATION,
+  [CARD_SECTION.followUp]: "Findings",
+  [CARD_SECTION.nextSteps]: "Next Steps",
+};
+
 /** Adapt the human-facing terminal projection to the report shape used by
  * Antigravity. This is deliberately display-only. Queued messages, archives,
  * and the completion journal retain the canonical report vocabulary. */
 export function antigravitySummaryContent(content: string): string {
-  const lines = content.split("\n");
-  const out: string[] = [];
-  let inGateTable = false;
-  for (const line of lines) {
-    let next = line;
-    if (/^##\s+(?:Done|Aborted)\s+—\s+/i.test(next)) next = next.replace(/^##\s+(?:Done|Aborted)\s+—\s+/i, "## Audit Report — ");
-    else if (/^##\s+What changed\s*$/i.test(next)) next = "## 1. Changes";
-    else if (/^##\s+Verification\s*$/i.test(next)) next = "## 2. Checks & Build Verification";
-    else if (/^##\s+Follow-up items\s*$/i.test(next)) next = "## 3. Findings";
-    else if (/^##\s+Next steps\s*$/i.test(next)) next = "## 4. Next Steps";
-    else if (/^\*\*What changed\s*·\s*(.+)\*\*$/i.test(next)) next = next.replace(/^\*\*What changed\s*·\s*(.+)\*\*$/i, "### $1");
-
-    if (/^\| Gate \| Command \| Result \|$/.test(next)) {
-      next = "| Check | Result | Notes |";
-      inGateTable = true;
-    } else if (inGateTable && /^\| --- \| --- \| --- \|$/.test(next)) {
-      next = "| --- | --- | --- |";
-    } else if (inGateTable && /^\|/.test(next)) {
-      const cells = next.replace(/^\|/, "").replace(/\|$/, "").split(/(?<!\\)\|/).map(cell => cell.trim());
-      if (cells.length === 3) next = `| ${cells[0]} | ${cells[2]} | ${cells[1]} |`;
-    } else if (inGateTable && next.trim() !== "") {
-      inGateTable = false;
+  let sectionNumber = 0;
+  return summaryMarkdownBlocks(content).map((block, index) => {
+    const [firstLine = "", ...body] = block.split("\n");
+    if (index === 0 && /^##\s+Done\s+—\s+/i.test(firstLine)) {
+      return [firstLine.replace(/^##\s+Done\s+—\s+/i, "## Audit Report — "), ...body].join("\n");
     }
-    out.push(next);
-  }
-  return out.join("\n");
+    if (!structuralHeading(firstLine) || firstLine.includes("·")) return block;
+    const section = cardSectionName(firstLine);
+    const label = section && REPORT_HEADINGS[section];
+    if (!label) return block;
+
+    if (section === CARD_SECTION.verification) {
+      // The composer puts the verification table immediately after the heading.
+      const header = body.findIndex(line => line.trim() !== "");
+      if (body[header] === "| Gate | Command | Result |") {
+        body[header] = "| Check | Result | Notes |";
+        for (let row = header + 2; body[row]?.startsWith("|"); row++) {
+          const cells = tableRowCells(body[row]!);
+          if (cells.length === 3) body[row] = `| ${cells[0]} | ${cells[2]} | ${cells[1]} |`;
+        }
+      } else if (body[header] === "| Verification | Status | Details |") {
+        body[header] = "| Check | Result | Notes |";
+      }
+    }
+    return [`## ${++sectionNumber}. ${label}`, ...body].join("\n");
+  }).join("\n");
 }
 
 export function registerSummaryRenderer(pi: Pick<ExtensionAPI, "registerMessageRenderer">): void {
   pi.registerMessageRenderer("goal-event", (message, { outputPad, expanded }, theme) => {
     // Continuations share this custom type. Only durable terminal receipts
     // receive summary styling; the default host renderer handles other events.
-    if (!(message.details as { terminalApprovalGoalId?: string } | undefined)?.terminalApprovalGoalId || typeof message.content !== "string") return undefined;
     const metadata = message.details as { terminalApprovalGoalId?: string; summaryStyle?: string } | undefined;
+    if (!metadata?.terminalApprovalGoalId || typeof message.content !== "string") return undefined;
+    const reportStyle = metadata.summaryStyle === "antigravity";
     const canonicalContent = expanded ? message.content : compactHumanSummary(message.content).content;
-    const content = metadata?.summaryStyle === "antigravity"
+    const content = reportStyle
       ? antigravitySummaryContent(canonicalContent)
       : canonicalContent;
     // The box is rebuilt per rendered width: the narrow-table decision lives
@@ -136,13 +151,18 @@ export function registerSummaryRenderer(pi: Pick<ExtensionAPI, "registerMessageR
         // a component's trailing blank line — so sections ran together while
         // the heading-to-body gap survived (spacing read inverted). One blank
         // row BETWEEN sections restores the reading order.
-        if (!firstBlock && block.trim()) box.addChild(new Spacer(1));
-        if (block.trim()) firstBlock = false;
         const firstLine = block.split("\n")[0] ?? "";
         const heading = structuralHeading(firstLine) ?? "";
+        if (!firstBlock && block.trim()) {
+          box.addChild(reportStyle && /^## \d+\.\s/.test(heading)
+            ? new Text(theme.fg("dim", "─".repeat(Math.min(6, Math.max(0, width - 2 * outputPad)))), 0, 0)
+            : new Spacer(1));
+        }
+        if (block.trim()) firstBlock = false;
         const sectionName = heading ? cardSectionName(heading.replace(/^#+\s+/, "")) : null;
         const tone = summaryHeadingTone(heading);
-        const verification = sectionName === CARD_SECTION.verification || /^##\s+2\.\s+Checks & Build Verification\b/i.test(heading);
+        const verification = sectionName === CARD_SECTION.verification
+          || (reportStyle && heading.replace(/^## \d+\. /, "") === REPORT_VERIFICATION);
         // Narrow receipts (field 2026-11-11): Pi prints a Markdown table's RAW
         // pipe rows when the width cannot fit it, which a reader sees as
         // broken output. A verification table becomes
@@ -172,7 +192,7 @@ export function registerSummaryRenderer(pi: Pick<ExtensionAPI, "registerMessageR
         const displayBlock = areaLabel
           ? `**${areaLabel}**` + sourceBlock.slice(firstLine.length)
           : heading ? displayHeading.replace(/^#{2,4}\s+/, '## ') + sourceBlock.slice(firstLine.length) : sourceBlock;
-        box.addChild(new Markdown(displayBlock, 0, 0, summaryTheme(theme, tone), {
+        box.addChild(new Markdown(displayBlock, 0, 0, summaryTheme(theme, tone, reportStyle), {
           color: text => theme.fg(verification ? summaryVerificationTone(stripTerminalSequences(text)) : tone === "dim" ? "dim" : "text", text),
         }));
       }
