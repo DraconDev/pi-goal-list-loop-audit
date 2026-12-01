@@ -91,6 +91,46 @@ test("Antigravity projection preserves escaped pipes in verification cells", () 
   assert.doesNotMatch(projected, /\| Unit \| npm test \\| tee log \| PASS \|/);
 });
 
+test("Antigravity receipts render consecutive sections, a title highlight and responsive checks", () => {
+  const goal = seedGoal({ completionSummary: "Outcome: Updated labels.\n## Details\nLabels fit in narrow panes.\nChanged: none\nEvidence: supporting record\nTests: not run\nUnresolved: none\nNext: Reload the extension." }) as unknown as Goal;
+  const receipt = buildTerminalApprovalRender({
+    goal, status: "complete",
+    gateRows: [{ gate: "Unit", command: "bun test | tee log", notes: "9 passed, 0 failed" }],
+    record: "— record: saved.md",
+  });
+  const content = receipt.chatLines.join("\n");
+  assert.match(content, /^## Summary$/m);
+  const theme = loadThemeFromPath(path.resolve(import.meta.dirname, "../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/dark.json"), "truecolor");
+  const pi = new MockPi(); registerSummaryRenderer(pi.api);
+  const message = { content, details: { terminalApprovalGoalId: goal.id, summaryStyle: "antigravity" } };
+  const factory = pi.messageRenderers.get("goal-event")!;
+  for (const expanded of [true, false]) {
+    const renderer = factory(message, { outputPad: 1, expanded }, theme) as Component;
+    const wide = renderer.render(120).join("\n");
+    const plain = stripTerminalSequences(wide);
+    assert.match(plain, /Audit Report — Updated labels/);
+    assert.match(wide, /\x1b\[7m/);
+    assert.match(plain, /──────.*\n\s*1\. Changes/);
+    assert.match(plain, /2\. Checks & Build Verification/);
+    assert.match(plain, /3\. Next Steps/);
+    assert.match(plain.replace(/\s+/g, " "), /Check .* Result .* Notes/);
+    assert.match(plain, /record: saved\.md/);
+    const narrow = renderer.render(40);
+    assert.ok(narrow.every(line => visibleWidth(line) <= 40));
+    const narrowText = stripTerminalSequences(narrow.join("\n"));
+    assert.doesNotMatch(narrowText, /^\s*\|/m);
+    assert.match(narrowText.replace(/\s+/g, " "), /bun test \| tee log/);
+  }
+  assert.equal(message.content, content);
+});
+
+test("the first available report section starts at one and fenced examples stay literal", () => {
+  const content = "## Aborted — User stopped\n\n```md\n## Summary\n| Gate | Command | Result |\n```\n\n## Verification\nNo checks ran.\n\n## Follow-up items\n- Confirm the scope.";
+  assert.equal(antigravitySummaryContent(content), content
+    .replace("## Verification", "## 1. Checks & Build Verification")
+    .replace("## Follow-up items", "## 2. Findings"));
+});
+
 test("the actual extension installer registers the terminal summary renderer", () => {
   const pi = new MockPi(); activate(pi.api);
   assert.ok(pi.messageRenderers.has("goal-event"));
