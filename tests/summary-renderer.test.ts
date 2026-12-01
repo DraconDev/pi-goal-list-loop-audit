@@ -96,6 +96,7 @@ test("Antigravity receipts render consecutive sections, a title highlight and re
   const receipt = buildTerminalApprovalRender({
     goal, status: "complete",
     gateRows: [{ gate: "Unit", command: "bun test | tee log", notes: "9 passed, 0 failed" }],
+    approval: "— completion audit approved.",
     record: "— record: saved.md",
   });
   const content = receipt.chatLines.join("\n");
