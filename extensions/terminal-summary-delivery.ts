@@ -48,7 +48,10 @@ export function deliverTerminalSummary(
   );
   let entry = find();
   if (!entry) {
-    pi.sendMessage({ customType, content, display: true, details: { terminalApprovalGoalId: goalId } }, { triggerTurn: false });
+    // The terminal projection follows the report layout used by Antigravity.
+    // Keep this preference in message metadata so the durable content remains
+    // the canonical, replayable completion record.
+    pi.sendMessage({ customType, content, display: true, details: { terminalApprovalGoalId: goalId, summaryStyle: "antigravity" } }, { triggerTurn: false });
     entry = find();
   }
   return entry?.type === "custom_message" && persistedEntry(ctx.sessionManager.getSessionFile(), entry);

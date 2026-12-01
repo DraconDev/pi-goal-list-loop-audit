@@ -82,12 +82,48 @@ function summaryTheme(theme: Theme, sectionTone: SummaryTone): MarkdownTheme {
 /** Display label for the durable `Summary` section (see the render loop). */
 export const SUMMARY_DISPLAY_HEADING = "What changed";
 
+/** Adapt the human-facing terminal projection to the report shape used by
+ * Antigravity. This is deliberately display-only. Queued messages, archives,
+ * and the completion journal retain the canonical report vocabulary. */
+export function antigravitySummaryContent(content: string): string {
+  const lines = content.split("\n");
+  const out: string[] = [];
+  let inGateTable = false;
+  for (const line of lines) {
+    let next = line;
+    if (/^##\s+(?:Done|Aborted)\s+—\s+/i.test(next)) next = next.replace(/^##\s+(?:Done|Aborted)\s+—\s+/i, "## Audit Report — ");
+    else if (/^##\s+What changed\s*$/i.test(next)) next = "## 1. Changes";
+    else if (/^##\s+Verification\s*$/i.test(next)) next = "## 2. Checks & Build Verification";
+    else if (/^##\s+Follow-up items\s*$/i.test(next)) next = "## 3. Findings";
+    else if (/^##\s+Next steps\s*$/i.test(next)) next = "## 4. Next Steps";
+    else if (/^\*\*What changed\s*·\s*(.+)\*\*$/i.test(next)) next = next.replace(/^\*\*What changed\s*·\s*(.+)\*\*$/i, "### $1");
+
+    if (/^\| Gate \| Command \| Result \|$/.test(next)) {
+      next = "| Check | Result | Notes |";
+      inGateTable = true;
+    } else if (inGateTable && /^\| --- \| --- \| --- \|$/.test(next)) {
+      next = "| --- | --- | --- |";
+    } else if (inGateTable && /^\|/.test(next)) {
+      const cells = next.replace(/^\|/, "").replace(/\|$/, "").split("|").map(cell => cell.trim());
+      if (cells.length === 3) next = `| ${cells[0]} | ${cells[2]} | ${cells[1]} |`;
+    } else if (inGateTable && next.trim() !== "") {
+      inGateTable = false;
+    }
+    out.push(next);
+  }
+  return out.join("\n");
+}
+
 export function registerSummaryRenderer(pi: Pick<ExtensionAPI, "registerMessageRenderer">): void {
   pi.registerMessageRenderer("goal-event", (message, { outputPad, expanded }, theme) => {
     // Continuations share this custom type. Only durable terminal receipts
     // receive summary styling; the default host renderer handles other events.
     if (!(message.details as { terminalApprovalGoalId?: string } | undefined)?.terminalApprovalGoalId || typeof message.content !== "string") return undefined;
-    const content = expanded ? message.content : compactHumanSummary(message.content).content;
+    const metadata = message.details as { terminalApprovalGoalId?: string; summaryStyle?: string } | undefined;
+    const canonicalContent = expanded ? message.content : compactHumanSummary(message.content).content;
+    const content = metadata?.summaryStyle === "antigravity"
+      ? antigravitySummaryContent(canonicalContent)
+      : canonicalContent;
     // The box is rebuilt per rendered width: the narrow-table decision lives
     // below, and a cached box would keep the shape chosen for an earlier
     // width. Widths are capped by the caller, so a resize simply re-renders.
