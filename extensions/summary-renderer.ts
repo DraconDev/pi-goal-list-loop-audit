@@ -8,7 +8,7 @@ export type SummaryTone = "success" | "warning" | "error" | "accent" | "dim" | "
 /** Color describes a stated result; neutral evidence must never look passed. */
 export function summaryHeadingTone(text: string): SummaryTone {
   const heading = stripTerminalSequences(text).replace(/^#+\s*/, "").trim();
-  if (/^(?:Audit Report|\d+\.)\b/i.test(heading)) return "accent";
+  if (/^(?:Audit Report\b|\d+\.)/i.test(heading)) return "accent";
   if (/^(?:Aborted|Paused|Remaining|Unresolved|Follow-up items)\b/i.test(heading)) return "warning";
   if (/^(?:Failed|Disapproved|Error)\b/i.test(heading)) return "error";
   if (/^Done\b/i.test(heading)) return /without.*review|no review|impossible|skipped/i.test(heading) ? "warning" : "success";
