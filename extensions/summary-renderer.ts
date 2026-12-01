@@ -12,7 +12,7 @@ export function summaryHeadingTone(text: string): SummaryTone {
   if (/^(?:Aborted|Paused|Remaining|Unresolved|Follow-up items)\b/i.test(heading)) return "warning";
   if (/^(?:Failed|Disapproved|Error)\b/i.test(heading)) return "error";
   if (/^Done\b/i.test(heading)) return /without.*review|no review|impossible|skipped/i.test(heading) ? "warning" : "success";
-  if (/^(?:Next steps|Next|What changed|What Changed|Verification|Evidence)\b/i.test(heading)) return "accent";
+  if (/^(?:Next steps|Next|What changed|What Changed|Verification|Checks & Build Verification|Evidence)\b/i.test(heading)) return "accent";
   if (/^(?:Final Repository State|Left out)\b/i.test(heading)) return "dim";
   return "text";
 }
@@ -142,7 +142,7 @@ export function registerSummaryRenderer(pi: Pick<ExtensionAPI, "registerMessageR
         const heading = structuralHeading(firstLine) ?? "";
         const sectionName = heading ? cardSectionName(heading.replace(/^#+\s+/, "")) : null;
         const tone = summaryHeadingTone(heading);
-        const verification = sectionName === CARD_SECTION.verification;
+        const verification = sectionName === CARD_SECTION.verification || /^##\s+2\.\s+Checks & Build Verification\b/i.test(heading);
         // Narrow receipts (field 2026-11-11): Pi prints a Markdown table's RAW
         // pipe rows when the width cannot fit it, which a reader sees as
         // broken output. A verification table becomes
