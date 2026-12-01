@@ -92,9 +92,10 @@ test("Antigravity projection preserves escaped pipes in verification cells", () 
 });
 
 test("Antigravity receipts render consecutive sections, a title highlight and responsive checks", () => {
-  const goal = seedGoal({ completionSummary: "Outcome: Updated labels.\n## Details\nLabels fit in narrow panes.\nChanged: none\nEvidence: supporting record\nTests: not run\nUnresolved: none\nNext: Reload the extension." }) as unknown as Goal;
+  const goal = seedGoal({ completionSummary: "Outcome: Updated labels.\nChanged: none\nEvidence: supporting record\nTests: not run\nUnresolved: none\nNext: Reload the extension." }) as unknown as Goal;
   const receipt = buildTerminalApprovalRender({
     goal, status: "complete",
+    findingGroups: [{ title: "Labels", findings: ["Labels fit in narrow panes."] }],
     gateRows: [{ gate: "Unit", command: "bun test | tee log", notes: "9 passed, 0 failed" }],
     approval: "— completion audit approved.",
     record: "— record: saved.md",
