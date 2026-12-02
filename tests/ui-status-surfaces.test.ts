@@ -20,11 +20,12 @@ function context(state: State): UiStatusContext {
 test('compact and detailed production adapters agree with the footer', () => {
   const state = fixture(); const uiStatusContext = context(state);
   for (const compactAuditCard of [true, false]) {
-    const text = buildWidgetLines(state, undefined, NOW, undefined, 80, { uiStatusContext, compactAuditCard })!.join('\n');
+    const lines = buildWidgetLines(state, undefined, NOW, undefined, 80, { uiStatusContext, compactAuditCard })!;
+    const text = lines.join('\n');
     const footer = buildStatusText(state, undefined, NOW, undefined, { uiStatusContext, compactAuditCard })!;
     assert.match(text, /GOAL · working · RUNNING/);
     assert.match(text, /│  Verify the redesigned UI/);
-    assert.match(text, /└─ next:/);
+    assert.match(lines.at(-1)!, /^└─ next: Observed work is in progress$/);
     assert.match(footer, /RUNNING · goal working/);
     assert.doesNotMatch(text, /detached worker|SUPERVISING/);
   }

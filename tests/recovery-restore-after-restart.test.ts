@@ -240,6 +240,7 @@ test("supervisor pause paints the fact on the card and clears the duplicated str
   const widget = ((ctx.ui.widgets["pi-glla"] as string[] | undefined) ?? []).join("\n");
   const status = ctx.ui.statuses["pi-glla"] ?? "";
   assert.match(widget, /supervisor paused/, "the card carries the frozen-supervisor fact");
+  assert.doesNotMatch(widget, /\bv\d+\.\d+\.\d+\b/, "the default card omits the version");
   assert.doesNotMatch(status, /supervisor/, `the strip does not restate the supervisor chip: ${status}`);
   assert.doesNotMatch(status, /^glla: /, `the duplicated strip is cleared entirely: ${status}`);
 });

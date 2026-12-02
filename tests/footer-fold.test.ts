@@ -191,21 +191,16 @@ test("a head-only card folds the version onto the head instead of a dangling clo
 });
 
 test("the version fits inline on a glyph-less card body without adding a row", () => {
-  const state = {
-    goal: goalOf({ durableDeferRecommendation: {
-      durableFix: "Implement the durable fix now",
-      deferRecommendations: ["only when unsafe"],
-    } }),
-    list: [],
-  } as never;
-  const withoutVersion = buildWidgetLines(state, null, NOW, undefined, 160)!;
-  const lines = buildWidgetLines(state, null, NOW, undefined, 160, { cardVersionTail: "· v0.39.47" })!;
+  const state = { goal: goalOf(), list: [] } as never;
+  const durableDeferRecommendation = { durableFix: "Implement the durable fix now", deferRecommendations: ["only when unsafe"] };
+  const withoutVersion = buildWidgetLines(state, null, NOW, undefined, 160, { durableDeferRecommendation })!;
+  const lines = buildWidgetLines(state, null, NOW, undefined, 160, { durableDeferRecommendation, cardVersionTail: "· v0.39.47" })!;
   const plain = lines.map((l) => sanitizeForCompare(l));
   const versionRow = plain.find((l) => l.includes("v0.39.47"))!;
   assert.ok(versionRow, `the version row exists: ${plain.join(" | ")}`);
   assert.equal(lines.length, withoutVersion.length);
   assert.doesNotMatch(versionRow, /[└├│]/, `no tree glyph on a glyph-less body: ${versionRow}`);
-  assert.match(versionRow, /^\s+\S/, "it is indented like its sibling rows");
+  assert.equal(versionRow.replace(/ · v0\.39\.47$/, ""), sanitizeForCompare(withoutVersion.at(-1)!));
 });
 
 test("versionDisplay defaults to off and project settings cannot override it", async () => {
