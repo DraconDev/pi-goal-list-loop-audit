@@ -289,11 +289,12 @@ test("the agent guidance asks for the report material, not for a shape the rende
   // The card is built from what the agent claims; guidance that asks for a
   // compact recap and leaves the report to the renderer is what produced the
   // audit-log shape the operator rejected.
-  for (const phrase of ["Outcome is the lede", "findingGroups", "gateRows", "real counts", "limitations in Unresolved", "follow-up in Next"]) {
+  for (const phrase of ["Outcome is the lede", "findingGroups", "gateRows", "real counts", "limitations in Unresolved", "Next: none unless there is a concrete action the user needs to take"]) {
     assert.ok(HUMAN_HANDOFF_GUIDANCE.includes(phrase), `guidance asks for ${phrase}`);
   }
   const journal = fs.readFileSync(path.resolve("extensions/loops/goal-tools.ts"), "utf-8");
   assert.match(journal, /REPORT SHAPE:/, "complete_goal's own description names the report the claim feeds");
+  assert.match(journal, /Next: `none` unless there is a concrete action the user needs to take/);
   assert.match(journal, /findingGroups becomes one `What changed · <area>` subsection per area/, "it names the subsection shape");
   assert.match(journal, /gateRows becomes the always-visible Verification table/, "it says verification is always visible");
 });

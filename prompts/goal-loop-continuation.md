@@ -160,9 +160,13 @@ Before deciding that the goal is achieved, perform a completion audit against th
 When ALL items are satisfied:
 
 ```
-completionSummary: "Outcome: <what was delivered>. Changed: <files/behavior>. Evidence: <key proof>. Tests: <bounded command + result>. Unresolved: <risk or none>. Next: <follow-up or none>."
+completionSummary: "Outcome: <what was delivered>. Changed: <files/behavior>. Evidence: <key proof>. Tests: <bounded command + result>. Unresolved: <risk or none>. Next: none."
 verificationSummary: "Concrete evidence per item (file path, test result, command output)."
 ```
+Replace `Next: none` only when the user needs to take a concrete action or
+explicitly asked to have it called out. Keep rankings and deadlines with the
+findings they describe.
+
 The six labels are the user-facing hand-off contract. GLLA preserves a valid
 recap and synthesizes a recorded-facts-only fallback at terminalization when a
 legacy or incomplete caller omits it; never invent a commit, changed file, or
