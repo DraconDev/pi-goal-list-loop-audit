@@ -6,6 +6,8 @@ plus a `v0.34.x-<TOPIC>.md` symlink for versioned docs). Older docs
 
 ## Recent reviews
 
+- [Plugin audit, 2 December 2026](PLUGIN-AUDIT-2026-12-02.md) covers public mirror contents, release validation, verification receipts and terminal report fidelity.
+
 - [Objective summaries and completion-loop audit](OBJECTIVE-SUMMARY-AUDIT-2026-11-23.md) covers the terminal card, audit settlement and decision auto-selection.
 
 - [The audit that never completes — 10 November 2026](audit-no-progress-2026-11-10/README.md): an audit whose plan quota was gone for good re-armed a five-minute timer at every attempt — the lane ignored the provider's quoted reset, had no no-progress stop at all (`unbounded` at attempt 501), and the retry re-walked the burned cursor instead of using a configured fallback; a quoted reset is now waited for, six hours without a verdict stops and asks, a dead model asks in thirty minutes, and the five-minute retry re-resolves candidates while keeping the episode clock.
