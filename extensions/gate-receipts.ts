@@ -198,7 +198,30 @@ export function gateReceiptsDigest(receipts: MechanicalGateReceipt[] | undefined
 // ---------------------------------------------------------------------------
 
 export function normalizeGateCommand(command: string): string {
-  return command.replace(/\s+2>&1\s*$/, "").replace(/\s+/g, " ").trim();
+  const withoutRedirect = command.replace(/\s+2>&1\s*$/, "");
+  let out = "";
+  let quote: "'" | '"' | "`" | undefined;
+  let pendingSpace = false;
+  for (const char of withoutRedirect.trim()) {
+    if (quote) {
+      out += char;
+      if (char === quote) quote = undefined;
+      continue;
+    }
+    if (char === "'" || char === '"' || char === "`") {
+      if (pendingSpace && out) out += " ";
+      pendingSpace = false;
+      quote = char;
+      out += char;
+    } else if (/\s/.test(char)) {
+      pendingSpace = true;
+    } else {
+      if (pendingSpace && out) out += " ";
+      pendingSpace = false;
+      out += char;
+    }
+  }
+  return out.trim();
 }
 
 /** A contract step the executor's own run may satisfy (no pipe, no cwd). */

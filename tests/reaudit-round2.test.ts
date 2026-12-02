@@ -169,6 +169,8 @@ test("A: only an exact, exit-0 contract command counts as an observed receipt", 
   assert.equal(observableGateStep({ command: "npm test | tail -n 5" }), false);
   assert.equal(observableGateStep({ command: "npm test", cwd: "web" }), false);
   assert.equal(normalizeGateCommand("  npm   run x  2>&1 "), "npm run x");
+  assert.equal(normalizeGateCommand('cat   "Label  with  spaces.txt"'), 'cat "Label  with  spaces.txt"');
+  assert.notEqual(normalizeGateCommand("cat Label.txt"), normalizeGateCommand("cat label.txt"));
 });
 
 test("A: observed receipts cover the contract only for the identical tree and every step", () => {

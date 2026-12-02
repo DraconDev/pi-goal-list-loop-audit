@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import * as path from "node:path";
 import { sanitizeDisplayText, type FindingGroup, type GateRow, type Goal, type Status } from "./goal-loop-core.js";
-import { formatReceiptDuration, workingTreeFingerprint, type MechanicalGateReceipt } from "./gate-receipts.js";
+import { formatReceiptDuration, normalizeGateCommand, workingTreeFingerprint, type MechanicalGateReceipt } from "./gate-receipts.js";
 import { fmtElapsed, truncateCells } from "./goal-loop-display.js";
 import { normalizeFindingLead, clipSummaryValue, trimDanglingPointerWord } from "./finding-lead.js";
 import { CARD_SECTION, LEGACY_CARD_SECTIONS } from "./card-sections.js";
@@ -459,7 +459,7 @@ export function objectiveReminder(objective: string | undefined, limit = 200): s
 type CardGateRow = GateRow & { gllaReceipt?: MechanicalGateReceipt };
 
 function receiptCommandKey(value: string | undefined): string {
-  return (value ?? "").replace(/`/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+  return normalizeGateCommand((value ?? "").replace(/`/g, ""));
 }
 
 /** "GLLA ran it — exit 0 in 14m02s" (+ retry note). */
