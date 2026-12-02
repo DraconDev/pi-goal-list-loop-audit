@@ -21,3 +21,9 @@ The npm dry run also included an empty `scripts/infrastructure-diagnostics-captu
 The latest export uses a highlighted report title and numbered sections. The live Antigravity panes inspected during this review also used numbered verification or test sections, with wording that varied by task. Keep the short dividers, optional follow-up section and narrow terminal layout. A completed report with no operator action should end at its last substantive section. [Report renderer](../extensions/summary-renderer.ts)
 
 The version display already defaults to off. The current goal-widget regression exercises a manual model selection while recovery still holds the previous primary. It checks the visible model and confirms the switch does not dispatch a second turn. [Version setting](../extensions/goal-settings.ts) · [Widget regression](../tests/recovery-lifecycle-regression.test.ts)
+
+## Verification
+
+The isolated checkout ran `npm run release:check` with Bun 1.3.14. The suite reported 4,780 passes, zero failures and one environment-gated daemon test skipped across 505 files. TypeScript, the Jiti state check and offline auditor extension loading passed. The release command then exited 1 at `check:inventory`.
+
+Run separately, `check:names` passed on the reviewed checkout. The npm dry run listed 218 files. The packed plugin installed and imported, its launcher and worker completed the bounded probe, and its bundled skill loaded with zero diagnostics.
