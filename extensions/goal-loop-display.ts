@@ -280,10 +280,7 @@ export interface WidgetExtras {
    * this module keeps zero runtime imports, so the pure compare/nudge
    * logic lives in glla-update-check.ts. */
   versionTail?: string;
-  /** v0.39.49: the CARD's version fact, separate from `versionTail` (which
-   * feeds the bottom strip). `versionDisplay` chooses exactly one surface, so
-   * the two are populated exclusively. Falls back to `versionTail` so a caller
-   * that sets only the strip value still renders on a card as before. */
+  /** Optional version on the card's last row, when it fits. */
   cardVersionTail?: string;
   /** Truthful model-selection provenance for the active goal card/footer. */
   modelProvenance?: ModelProvenanceDisplay;
@@ -355,13 +352,11 @@ const WIDGET_HORIZONTAL_MARGIN = 2;
 /**
  * v0.39.46 (audit item 2): fold card facts WITHOUT letting the terminal clip
  * them mid-fact. The final layout pass truncates every line to the content
- * width, so a closer of `supervisor paused · v0.39.46` at 32 columns used to
- * render as `supervisor paused · v0.39.…` — the version cut mid-fact, and at
- * 20 columns `supervisor paused` itself was clipped.
+ * width, so a state chip can be clipped if it is appended without measuring.
  *
  * Facts are packed onto as few rows as fit; when they do not all fit they
  * spill onto `│  ` continuation rows instead of being truncated, because a
- * half-rendered version string or state chip is worse than an extra row. Each
+ * half-rendered state chip is worse than an extra row. Each
  * fact is atomic: it either appears whole or moves to the next row.
  */
 function appendFactsToCard(
@@ -384,11 +379,7 @@ function appendFactsToCard(
   // Rows carry a `cont` flag: a row that continues the previous fact renders
   // with the `│  ` indent so the tree does not claim a new sibling item.
   const rows: Array<{ text: string; cont: boolean }> = [];
-  // v0.40.1 (field Screenshot_20261113_115338 / _115355): the version used
-  // to fold onto the last row only when that row already read `└─`; a card
-  // whose last row was still `├─` (the closer is fixed up afterwards) got a
-  // separate `└─ v0.40.0` row instead. Same fact, two placements. Any tree row
-  // is the card's final row here, so the fold always lands on it.
+  // The closer is normalized after folding, so any final tree row is eligible.
   const canAppend = prefix === '└─ ' || prefix === '├─ ' || prefix === '│  ' || prefix === '│ ';
   let used = canAppend ? tuiVisibleWidth(stripAnsi(lastLine)) + sepWidth : rowPrefixWidth;
   let cur = '';
@@ -2528,16 +2519,10 @@ export function buildWidgetLines(state: State, audit?: AuditDisplayProgress | nu
       withAgents = orphanHead ? [orphanHead, ...agentLines] : [...agentLines];
     }
   }
-  // v0.39.46 (note.md §1 "remove the footer"): the running-version tail and
-  // the supervisor-paused chip lived ONLY on the bottom status strip. With
-  // that strip retired in favour of the card, the card must carry them or
-  // they vanish from the screen. Rendered as the dim closer detail so a
-  // stale session is still visible at a glance without a second surface.
-  // Facts folded onto the card's closer (version, supervisor pause, queue
-  // depth). Kept so a compact trim that drops the closer can re-attach them.
+  // Retain operational facts from the retired status strip on the card.
+  // A compact trim that drops the closer can re-attach them.
   let cardFoldFacts: string[] = [];
   if (withAgents && withAgents.length > 0) {
-    const versionTail = (extras?.cardVersionTail ?? extras?.versionTail)?.trim();
     const supervisorPaused = typeof state.supervisorPausedAt === 'number';
     const foldFacts = [
       supervisorPaused ? 'supervisor paused' : '',
@@ -2547,7 +2532,6 @@ export function buildWidgetLines(state: State, audit?: AuditDisplayProgress | nu
       // it from state so the fold works on every render path (the shared
       // projection is only built when a uiStatusContext exists).
       ((shared?.queueDepth ?? state.list?.length ?? 0) > 0) ? `${shared?.queueDepth ?? state.list?.length} queued` : '',
-      versionTail ? versionTail.replace(/^[\u00b7\u2022\u2027\s|]+/, '').trim() : '',
     ].filter(Boolean);
     if (foldFacts.length > 0) {
       const lastIndex = withAgents.length - 1;
@@ -2629,9 +2613,7 @@ export function buildWidgetLines(state: State, audit?: AuditDisplayProgress | nu
           if (range.length && Array.from({ length: end - start }, (_, offset) => start + offset).some(index => !kept.has(index))) omitted.add(range[range.length - 1]!);
         }
         const keptLines = selected.map(i => omitted.has(i) ? tuiTruncateToWidth(`${lines![i]} …`, Math.max(1, (width ?? 120) - WIDGET_HORIZONTAL_MARGIN), '…') : lines![i]!);
-        // v0.40.1 (field Screenshot_20261113_115355): the folded facts rode
-        // the closer the trim just dropped, so a long compact card lost its
-        // version. Re-attach any fact no kept row still shows.
+        // Re-attach any folded fact no kept row still shows.
         const keptPlain = keptLines.join("\n").replace(/\u001b\[[0-9;]*m/g, "");
         const lostFacts = cardFoldFacts.filter((fact) => !keptPlain.includes(fact));
         const footerWithFacts = lostFacts.length > 0
@@ -2645,6 +2627,15 @@ export function buildWidgetLines(state: State, audit?: AuditDisplayProgress | nu
   // Normalize legacy plain prefixes after layout decisions, leaving already
   // styled semantic text intact and ANSI-aware width handling unchanged.
   lines = lines?.map(line => line.replace(/^([├└]─ |│\s*)/, prefix => paint(theme, 'dim', prefix)));
+  const version = (extras?.cardVersionTail ?? extras?.versionTail)?.replace(/^[·•‧\s|]+/, '').trimEnd();
+  if (lines?.length && version) {
+    const lastIndex = lines.length - 1;
+    const last = lines[lastIndex]!;
+    const withVersion = `${last}${paint(theme, 'dim', ` · ${uiSafeText(version)}`)}`;
+    if (stripAnsi(last).trim() && (width === undefined || tuiVisibleWidth(withVersion) <= width - WIDGET_HORIZONTAL_MARGIN)) {
+      lines[lastIndex] = withVersion;
+    }
+  }
   if (lines && width !== undefined) {
     const contentWidth = Math.max(0, width - WIDGET_HORIZONTAL_MARGIN);
     return lines.map((line) => tuiTruncateToWidth(line, contentWidth, "…"));

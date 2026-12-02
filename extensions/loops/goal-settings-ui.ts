@@ -1282,14 +1282,12 @@ export async function handleSettingChoice(id: string, ctx: ExtensionContext): Pr
       return;
     }
     case "versionDisplay": {
-      // v0.39.49: one surface per fact. The version used to be card-only, and
-      // on a card with no tree glyphs it rendered as a dangling `└─` closer.
       const v = await ctx.ui.select("Version indicator — where the running GLLA version shows", [
-        "card — as a row on the active card (default)",
+        "off — hidden by default; /glla version still reports it",
+        "card — inline on the active card when it fits",
         "status — on the bottom status line",
-        "off — hidden; /glla version still reports it",
       ]);
-      if (v) saveSettings("global", ctx, { versionDisplay: v.startsWith("card") ? undefined : v.startsWith("status") ? "status" : "off" });
+      if (v) saveSettings("global", ctx, { versionDisplay: v.startsWith("card") ? "card" : v.startsWith("status") ? "status" : "off" });
       return;
     }
     case "decisionPopup": {

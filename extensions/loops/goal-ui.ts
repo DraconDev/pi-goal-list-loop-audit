@@ -943,14 +943,10 @@ function refreshUI(ctx: ExtensionContext, force = false): void {
       // the status line — package.json running version + update-sidecar
       // latest. Render never touches the network; the sidecar refresh
       // rides the command-contact gate.
-      // v0.39.49: the version indicator is a user choice with ONE surface.
-      // `versionTail` below is the STRIP's segment; `cardVersionTail` is the
-      // card's folded fact. Both renderers read `versionTail`, so hiding it
-      // there would hide it everywhere — the two must be chosen, not blanked.
       // Issue #63: the sidecar is read at most once per refresh, through the
       // render cache, and never when the indicator is off.
       versionTail: settings.versionDisplay === "status" ? versionTail() : "",
-      cardVersionTail: settings.versionDisplay === undefined || settings.versionDisplay === "card" ? versionTail() : "",
+      cardVersionTail: settings.versionDisplay === "card" ? versionTail() : "",
     };
     const statusText = buildStatusText(state, latestAuditProgress, now, theme, extras, width);
     const widgetLines = buildWidgetLines(state, latestAuditProgress, now, theme, width, extras);
@@ -961,7 +957,7 @@ function refreshUI(ctx: ExtensionContext, force = false): void {
     // repeated the card verbatim and pushed the real content up). One surface
     // per fact: when the card actually rendered, the strip is retired. The
     // card is the surviving surface, so the facts that ONLY the strip carried
-    // (version tail, supervisor-paused) are folded into its closer by
+    // (such as supervisor-paused) are folded into its closer by
     // buildWidgetLines before the strip is cleared.
     //
     // States with no card (a bare waiting-only queue, a held loop, an absent

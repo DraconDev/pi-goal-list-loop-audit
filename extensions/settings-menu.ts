@@ -892,10 +892,10 @@ export function buildSettingsRows(
       id: "versionDisplay",
       section: "other",
       label: "Version indicator",
-      valueText: show("versionDisplay", "card"),
+      valueText: show("versionDisplay", "off"),
       sourceText: src("versionDisplay"),
       description:
-        "where the running GLLA version shows: card: a row on the active card (default) · status: the bottom status line · off: hidden (/glla version still reports it)",
+        "off: hidden by default (/glla version reports it) · card: inline when it fits · status: the bottom status line",
     },
   );
 

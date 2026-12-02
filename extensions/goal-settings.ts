@@ -327,11 +327,9 @@ export interface Settings {
    * interview floor is skipped — the seed carries the intent (unattended
    * rigs). Default off: nothing activates before the user confirms. */
   autoAcceptDrafts?: boolean;
-  /** v0.39.49: where the running GLLA version appears. One surface per fact —
-   * "card" (default) folds it into the active card as a detail row, "status"
-   * keeps it on the bottom status line, "off" hides it (/glla version remains
-   * the explicit readout). Global-only: "how do I see my version" is a
-   * preference about the user's UI, not a property of one repository. */
+  /** Global version indicator. "card" shows it inline when there is room,
+   * "status" shows it on the bottom status line, and "off" is the default.
+   * /glla version always provides an explicit readout. */
   versionDisplay?: "card" | "status" | "off";
   /** Subagent model strategy. Current pi-subagents built-ins inherit the
    * session model by default; explicit per-role pins still use managed agent
@@ -449,6 +447,7 @@ export const GLOBAL_ONLY_KEYS: ReadonlySet<keyof Settings> = new Set([
 ]);
 
 export const DEFAULT_SETTINGS: Settings = {
+  versionDisplay: "off",
   // cwd/.pi-glla preserves historical behavior; sessionDir is explicit opt-in.
   stateRoot: "workingDir",
   // Main-agent fallback models are opt-in: an empty list preserves pi's normal

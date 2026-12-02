@@ -91,9 +91,9 @@ running GLLA version:
 
 | Value | Where the version appears |
 | --- | --- |
-| `card` (default) | a row on the active card |
+| `off` (default) | `/glla version` reports it on demand |
+| `card` | inline on the card's last row when there is room |
 | `status` | the bottom status line, which is kept even when a card renders |
-| `off` | nowhere; `/glla version` still reports it |
 
 Set it with **Version indicator** in `/glla` settings. Exactly one surface is
 chosen, never two — the duplicated bottom strip was removed in v0.39.46 and
@@ -151,7 +151,7 @@ This authority boundary applies before settings-value normalization.
 | `decisionPauseBudget` | unset (unlimited) | Budget for unattended decline of promoted suggestions: after N admitted decisions, proceed without executing the suggestion and record the declined command in `autoDefaultLog` and `decision_budget_auto_default` (or `run_to_done_auto_default` for run-to-done). `0` permits that safe decline immediately. It never supplies consent or waives criteria: classified material exceptions remain paused; unclassified human decisions require local classification; known authorized mechanical/reversible work continues without a decision. Run-to-done follows the same consent boundary. |
 | `carryover` | `"pause"` | Stale carryover on new activation: `"pause"` / `"clear"` / `"resume"`. |
 | `autoAcceptDrafts` | `false` | Drafts activate without the Confirm dialog (unattended rigs). |
-| `versionDisplay` | `card` | Where the running version shows: `card`, `status`, or `off`. |
+| `versionDisplay` | `off` | Where the running version shows: `card`, `status`, or `off`. |
 | `auditCap` | `5` (10 aggressive) | Pause after N consecutive auditor disapprovals (`0` = unlimited). |
 | `auditCapHard` | `8` | Hard ceiling on consecutive disapprovals — pauses with a decision even in aggressive mode (`0` = unlimited). Project-settable. |
 | `mechanicalLoadScale` | `true` | Scale mechanical gate budgets with host load up to 2× (`false` = fixed budgets). Project-settable. |
