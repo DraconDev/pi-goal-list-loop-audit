@@ -66,7 +66,7 @@ export function missingCompletionSummaryLabels(text: string): CompletionSummaryL
       .filter((entry) => entry.start > current.start)
       .map((entry) => entry.start)
       .sort((a, b) => a - b)[0];
-    return normalized.slice(valueStart, next ?? normalized.length).trim().length === 0;
+    return completionFieldValue(normalized, valueStart, next).length === 0;
   });
 }
 
@@ -104,6 +104,13 @@ function labelPositions(lower: string): Array<{ label: string; start: number }> 
   return positions;
 }
 
+function completionFieldValue(source: string, start: number, next: number | undefined): string {
+  const value = source.slice(start, next).trim();
+  // A compact claim uses a middle dot between fields. Keep dots within
+  // the prose and remove only the separator immediately before a label.
+  return next === undefined ? value : value.replace(/(?:^|\s)·$/, "").trimEnd();
+}
+
 /** Compact human recap. Tests/verification detail is omitted by default;
  * archive and evidence-focused callers pass `includeTests=true`. */
 export function compactCompletionSummary(text: string | undefined, maxValueLength = 72, includeTests = false): string {
@@ -121,8 +128,8 @@ export function compactCompletionSummary(text: string | undefined, maxValueLengt
     const nextStart = positions
       .filter((entry) => entry.start > current.start)
       .map((entry) => entry.start)
-      .sort((a, b) => a - b)[0] ?? source.length;
-    const rawValue = source.slice(valueStart, nextStart).trim();
+      .sort((a, b) => a - b)[0];
+    const rawValue = completionFieldValue(source, valueStart, nextStart);
     const value = rawValue || "not recorded";
     // D7: recap projections sanitize like every other human surface.
     return `${name}: ${clipSummaryValue(sanitizeDisplayText(value), limit)}`;
@@ -1873,8 +1880,8 @@ export function completionSummaryLines(text: string | undefined, maxValueLength 
     const nextStart = positions
       .filter((entry) => entry.start > current.start)
       .map((entry) => entry.start)
-      .sort((a, b) => a - b)[0] ?? source.length;
-    const rawValue = source.slice(valueStart, nextStart).trim();
+      .sort((a, b) => a - b)[0];
+    const rawValue = completionFieldValue(source, valueStart, nextStart);
     // D7: recap projections sanitize like every other human surface.
     const line = `${name}: ${clipSummaryValue(sanitizeDisplayText(rawValue || "not recorded"), maxValueLength)}`;
     // Audit 2026-09-06: optional width budget for width-bound surfaces —

@@ -106,6 +106,20 @@ test("the chat card is ONE report: headline, lede, Summary, Verification, Follow
   assert.ok(!lines.some((line) => line.startsWith("\u2022 ")), `no legacy bullet trailer:\n${lines.join("\n")}`);
 });
 
+test("inline claim separators stay out of the report and next steps require a supplied action", () => {
+  const inlineClaim = SUMMARY.split("\n").slice(0, -1).join(" · ");
+  for (const [suffix, hasAction] of [["", false], [" · Next: none.", false], [" · Next: Check the alternate login.", true]] as const) {
+    const report = render({ completionSummary: inlineClaim + suffix, priorCompletionSummary: SUMMARY });
+    for (const lines of [report.chatLines, report.transcriptLines]) {
+      assert.ok(lines.includes("And a locked account is told how to unlock without leaking whether it exists."));
+      assert.ok(lines.includes("- **Unresolved** — Rate-limit copy still differs between the web and API paths."));
+      assert.equal(lines.includes(`## ${CARD_SECTION.nextSteps}`), hasAction);
+      assert.equal(lines.includes("- Check the alternate login."), hasAction);
+      assert.doesNotMatch(lines.join("\n"), /Audit the remaining login templates/);
+    }
+  }
+});
+
 test("the archive carries the same report with its wide inventory and repository state", () => {
   const archive = buildRichArchiveSection(goalWith(SUMMARY), "complete", ".pi-glla/archive/20261111-report-shape.md", GROUPS, GATES);
   // Report order (field 2026-11-11): what changed → what was checked → what is
