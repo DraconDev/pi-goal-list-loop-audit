@@ -2627,7 +2627,7 @@ export function buildWidgetLines(state: State, audit?: AuditDisplayProgress | nu
   // Normalize legacy plain prefixes after layout decisions, leaving already
   // styled semantic text intact and ANSI-aware width handling unchanged.
   lines = lines?.map(line => line.replace(/^([├└]─ |│\s*)/, prefix => paint(theme, 'dim', prefix)));
-  const version = (extras?.cardVersionTail ?? extras?.versionTail)?.replace(/^[·•‧\s|]+/, '').trimEnd();
+  const version = extras?.cardVersionTail?.replace(/^[·•‧\s|]+/, '').trimEnd();
   if (lines?.length && version) {
     const lastIndex = lines.length - 1;
     const last = lines[lastIndex]!;

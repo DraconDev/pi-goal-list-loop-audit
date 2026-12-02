@@ -265,13 +265,13 @@ test("versionDisplay chooses exactly one surface for the running version", async
   const cardOf = (extras: Record<string, unknown>) =>
     (buildWidgetLines(state, null, now, undefined, 120, extras as never) ?? []).join("\n").replace(/\u001b\[[0-9;]*m/g, "");
 
-  // card (default): the fact rides the card, the strip stays clean.
+  // card: the fact rides the card, the strip stays clean.
   const cardMode = { versionTail: "", cardVersionTail: "· v0.39.49" };
   assert.match(cardOf(cardMode), /v0\.39\.49/, "card mode shows it on the card");
   assert.doesNotMatch(stripOf({ versionTail: "" }), /v0\.39\.49/, "card mode does not duplicate onto the strip");
 
   // status: the strip carries it, the card does not.
-  const statusMode = { versionTail: "· v0.39.49", cardVersionTail: "" };
+  const statusMode = { versionTail: "· v0.39.49" };
   assert.match(stripOf(statusMode), /^glla:/, "status mode keeps the strip alive");
   assert.match(stripOf(statusMode), /v0\.39\.49/, "status mode shows the version there");
   assert.doesNotMatch(cardOf(statusMode), /v0\.39\.49/, "status mode does not duplicate onto the card");

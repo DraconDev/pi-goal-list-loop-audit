@@ -7,8 +7,7 @@
  *
  *  1. When the card renders, the duplicated strip is cleared — the user sees
  *     ONE surface, not two saying the same thing.
- *  2. Nothing is LOST: the facts only the strip carried (version tail, the
- *     supervisor-paused marker) move onto the card's closer.
+ *  2. The supervisor-paused marker moves onto the card's closer.
  *  3. The states the objective pins — a background wait, a waiting-only
  *     queue, a stale-handle interruption, a blocked/dormant hold — keep their
  *     strip, because there the line IS the only surface naming the state.
@@ -56,7 +55,7 @@ test("version tail lands on the card and is not lost with the strip", () => {
   // `└─` closer, which forced a dangling tree tail on head-only cards (field
   // Screenshot_20261024_103546) — the pin protected the defect, not the need.
   const state = { goal: goalOf(), list: [] } as never;
-  const lines = buildWidgetLines(state, null, NOW, undefined, 100, { versionTail: "· v0.39.46" })!;
+  const lines = buildWidgetLines(state, null, NOW, undefined, 100, { cardVersionTail: "· v0.39.46" })!;
   const rendered = lines.join("\n");
   assert.match(rendered, /v0\.39\.46/, "the running version is still visible without the strip");
   assert.ok(!rendered.includes("└─ v"), "it is not a bare closer holding nothing else");
@@ -72,7 +71,7 @@ test("the card closer keeps its own text when folded facts are appended", () => 
   // A paused goal renders detail rows and therefore a real closer holding the
   // inspection path; the fold must append to it, never replace it.
   const state = { goal: goalOf({ status: "paused", pauseKind: "blocked", pauseReason: "waiting on user input" }), list: [] } as never;
-  const lines = buildWidgetLines(state, null, NOW, undefined, 100, { versionTail: "· v0.39.46" })!;
+  const lines = buildWidgetLines(state, null, NOW, undefined, 100, { cardVersionTail: "· v0.39.46" })!;
   const closer = lines.find((l) => l.includes("└─"))!;
   assert.ok(closer.includes("v0.39.46"), `folded fact landed on the closer: ${closer}`);
   assert.ok(
@@ -122,7 +121,7 @@ test("a stale-handle interruption keeps its strip", () => {
 // ── negative control ──────────────────────────────────────────────────
 test("negative control: the footer facts would be lost if the fold were removed", () => {
   const state = { goal: goalOf(), list: [] } as never;
-  const withTail = buildWidgetLines(state, null, NOW, undefined, 100, { versionTail: "· v0.39.46" })!.join("\n");
+  const withTail = buildWidgetLines(state, null, NOW, undefined, 100, { cardVersionTail: "· v0.39.46" })!.join("\n");
   const withoutTail = buildWidgetLines(state, null, NOW, undefined, 100)!.join("\n");
   assert.notEqual(withTail, withoutTail, "the fold is what puts the version on the card");
   assert.ok(!withoutTail.includes("v0.39.46"), "confirms the absence the fold fills");
@@ -132,21 +131,20 @@ test("negative control: the footer facts would be lost if the fold were removed"
 void backgroundStatus;
 
 // ── narrow widths: a folded fact is never clipped mid-fact ─────────────
-// Audit item 2: the final layout pass truncates every line to the content
-// width, so folding onto one closer row used to render `supervisor paused ·
-// v0.39.…` at 32 columns and clip `supervisor paused` itself at 20. A
-// half-rendered state chip or version string is worse than an extra row.
 for (const width of [20, 32]) {
-  test(`at ${width} columns every folded fact is present whole, not clipped`, () => {
+  test(`at ${width} columns the version never adds a row or clips a state chip`, () => {
     const state = { goal: goalOf(), list: [], supervisorPausedAt: NOW - 60_000 } as never;
-    const lines = buildWidgetLines(state, null, NOW, undefined, width, { versionTail: "· v0.39.46" })!;
+    const withoutVersion = buildWidgetLines(state, null, NOW, undefined, width)!;
+    const lines = buildWidgetLines(state, null, NOW, undefined, width, { cardVersionTail: "· v0.39.46" })!;
     const plain = lines.map((l) => sanitizeForCompare(l));
     const body = plain.join("\n");
     // The facts must appear intact — "supervisor" and "paused" may split across
     // wrapped rows, but no fact may END in an ellipsis that truncates it.
     assert.match(body, /supervisor/, `supervisor marker present at ${width}`);
     assert.match(body, /paused/, `the word 'paused' survives at ${width}: ${body}`);
-    assert.match(body, /v0\.39\.46/, `version tail whole at ${width}: ${body}`);
+    assert.equal(lines.length, withoutVersion.length);
+    assert.deepEqual(lines.slice(0, -1), withoutVersion.slice(0, -1));
+    assert.equal(lines.at(-1)!.replace(/ · v0\.39\.46$/, ""), withoutVersion.at(-1));
     for (const line of plain) {
       assert.ok(
         !/supervisor pau…|v0\.39\.…|paused…/.test(line),
@@ -159,7 +157,7 @@ for (const width of [20, 32]) {
 
 test("a wrapped fact keeps the tree structure honest (no early closer)", () => {
   const state = { goal: goalOf(), list: [], supervisorPausedAt: NOW - 60_000 } as never;
-  const lines = buildWidgetLines(state, null, NOW, undefined, 20, { versionTail: "· v0.39.46" })!;
+  const lines = buildWidgetLines(state, null, NOW, undefined, 20)!;
   const plain = lines.map((l) => sanitizeForCompare(l));
   // The structural requirement: a mid-block `└─` would read as "and then
   // nothing follows", hiding the rows printed after it. A head-only card has
@@ -181,7 +179,7 @@ test("a head-only card folds the version onto the head instead of a dangling clo
   // no tree glyphs, so the fold emitted `└─ v0.39.47` — a closer that closed
   // nothing and read as a truncated card.
   const state = { goal: goalOf(), list: [] } as never;
-  const lines = buildWidgetLines(state, null, NOW, undefined, 120, { versionTail: "· v0.39.47" })!;
+  const lines = buildWidgetLines(state, null, NOW, undefined, 120, { cardVersionTail: "· v0.39.47" })!;
   const plain = lines.map((l) => sanitizeForCompare(l));
   assert.ok(plain.some((l) => l.includes("v0.39.47")), `the version survives: ${plain.join(" | ")}`);
   for (const line of plain) {
@@ -192,9 +190,7 @@ test("a head-only card folds the version onto the head instead of a dangling clo
   }
 });
 
-test("a glyph-less card body gets a matching plain-indent version row, not a tree glyph", () => {
-  // The durable-vs-defer card indents its rows with spaces. A `└─` there would
-  // be the only tree glyph on the card, which is exactly the broken look.
+test("the version fits inline on a glyph-less card body without adding a row", () => {
   const state = {
     goal: goalOf({ durableDeferRecommendation: {
       durableFix: "Implement the durable fix now",
@@ -202,25 +198,28 @@ test("a glyph-less card body gets a matching plain-indent version row, not a tre
     } }),
     list: [],
   } as never;
-  const lines = buildWidgetLines(state, null, NOW, undefined, 160, { versionTail: "· v0.39.47" })!;
+  const withoutVersion = buildWidgetLines(state, null, NOW, undefined, 160)!;
+  const lines = buildWidgetLines(state, null, NOW, undefined, 160, { cardVersionTail: "· v0.39.47" })!;
   const plain = lines.map((l) => sanitizeForCompare(l));
   const versionRow = plain.find((l) => l.includes("v0.39.47"))!;
   assert.ok(versionRow, `the version row exists: ${plain.join(" | ")}`);
+  assert.equal(lines.length, withoutVersion.length);
   assert.doesNotMatch(versionRow, /[└├│]/, `no tree glyph on a glyph-less body: ${versionRow}`);
   assert.match(versionRow, /^\s+\S/, "it is indented like its sibling rows");
 });
 
-test("versionDisplay defaults to the card and never duplicates the surface", async () => {
+test("versionDisplay defaults to off and project settings cannot override it", async () => {
   const { DEFAULT_SETTINGS, GLOBAL_ONLY_KEYS, loadSettings } = await import("../extensions/goal-settings.ts");
-  // Unset means "card": the default must not silently hide the version.
-  assert.equal((DEFAULT_SETTINGS as { versionDisplay?: string }).versionDisplay, undefined);
+  assert.equal(DEFAULT_SETTINGS.versionDisplay, "off");
   assert.ok(GLOBAL_ONLY_KEYS.has("versionDisplay"), "a display preference is one switch, not per project");
   const cwd = tmpCwd();
   fs.mkdirSync(path.dirname(projectSettingsPathFor(cwd)), { recursive: true });
   // A project-scope copy must not shadow the global choice (same rule as
   // autoAcceptDrafts), so the user's answer sticks across trees.
-  fs.writeFileSync(projectSettingsPathFor(cwd), JSON.stringify({ versionDisplay: "off" }));
-  assert.notEqual(loadSettings(cwd).versionDisplay, "off", "a project copy cannot decide where the version shows");
+  const original = loadSettings(cwd).versionDisplay;
+  const projectValue = original === "card" ? "status" : "card";
+  fs.writeFileSync(projectSettingsPathFor(cwd), JSON.stringify({ versionDisplay: projectValue }));
+  assert.equal(loadSettings(cwd).versionDisplay, original, "a project copy cannot decide where the version shows");
 });
 
 function projectSettingsPathFor(cwd: string): string {
