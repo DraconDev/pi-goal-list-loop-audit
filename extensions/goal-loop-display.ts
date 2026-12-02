@@ -203,6 +203,8 @@ export interface RecentActionDisplay {
 export type GoalDisplayActivity = "active" | "awaiting-first-turn" | "working" | "busy" | "queued" | "monitoring" | "idle";
 
 export interface ModelProvenanceDisplay {
+  /** The model currently selected in the live Pi session. */
+  selected?: string;
   /** The primary model reference selected for the supervised work. */
   primary?: string;
   /** Whether the primary is an explicit pin or inherited from the session. */
@@ -513,12 +515,12 @@ function modelSourceLabel(source: string): string {
   return source.trim();
 }
 
-function compactMainModelRecoveryLine(recovery: MainModelRecovery | undefined, configuredBackups: string[] = [], now = Date.now(), width?: number): string | undefined {
+function compactMainModelRecoveryLine(recovery: MainModelRecovery | undefined, configuredBackups: string[] = [], now = Date.now(), width?: number, selectedRef?: string): string | undefined {
   if (!recovery || !recovery.primary.trim()) return undefined;
   // v0.38.30 audit: width-aware inner budgets (fixed 48/56 silently dropped
   // the attempts/skipped tail at narrow widths when the outer hard-cut ran).
   const primary = recovery.primary.trim();
-  const current = (recovery.active ?? primary).trim() || primary;
+  const current = selectedRef?.trim() || recovery.active?.trim() || primary;
   const backups = uniqueModelRefs(configuredBackups).slice(0, 10);
   const chain = [primary, ...backups];
   const currentIndex = chain.findIndex((ref) => ref.toLowerCase() === current.toLowerCase());
@@ -564,11 +566,13 @@ function compactMainModelRecoveryLine(recovery: MainModelRecovery | undefined, c
 
 function modelProvenanceLines(provenance: ModelProvenanceDisplay | undefined, width?: number): string[] {
   if (!provenance) return [];
+  const selected = provenance.selected?.trim();
   const primary = typeof provenance.primary === "string" ? provenance.primary.trim() : "";
+  const showSelected = !!selected && provenance.primarySource !== "pinned" && selected.toLowerCase() !== primary.toLowerCase();
   const fallbacks = uniqueModelRefs(provenance.fallbackRefs);
   const skipped = uniqueModelRefs(provenance.skippedForbiddenRefs);
   const handledTurn = typeof provenance.handledTurn === "string" ? provenance.handledTurn.trim() : "";
-  const handledTurnNews = !!handledTurn && handledTurn.toLowerCase() !== (primary || "").toLowerCase();
+  const handledTurnNews = !!handledTurn && handledTurn.toLowerCase() !== (selected || primary).toLowerCase();
   const handledAudit = typeof provenance.handledAudit === "string" ? provenance.handledAudit.trim() : "";
   // The card sits just above pi's own status line, which already names the
   // session model. A lone `model: primary X · inherited from session` row
@@ -576,10 +580,12 @@ function modelProvenanceLines(provenance: ModelProvenanceDisplay | undefined, wi
   // tree (field 2026-09-08 220808). Show the block only when it carries
   // news: a pinned selection, fallbacks, skips, or a failover that
   // handled work. `/goal status` keeps the full chain regardless.
-  if (primary && provenance.primarySource !== "pinned" && fallbacks.length === 0 && skipped.length === 0 && !handledTurnNews && !handledAudit) return [];
+  if (!showSelected && primary && provenance.primarySource !== "pinned" && fallbacks.length === 0 && skipped.length === 0 && !handledTurnNews && !handledAudit) return [];
   const budget = budgetFor(width, 3, 60);
   const lines: string[] = [];
-  if (primary) {
+  if (showSelected) {
+    lines.push(`model: current ${truncate(selected, budget)}`);
+  } else if (primary) {
     const source = provenance.primarySource === "pinned" ? "pinned" : "inherited from session";
     lines.push(`model: primary ${truncate(primary, budget)} · ${source}`);
   }
@@ -3257,7 +3263,7 @@ function goalLines(g: Goal, state: State, audit: AuditDisplayProgress | null | u
   const goalRecovery = state.mainModelRecovery?.kind === "goal" ? state.mainModelRecovery : undefined;
   let recoveryLine: string | undefined;
   if (g.status === "active" && goalRecovery) {
-    recoveryLine = compactMainModelRecoveryLine(goalRecovery, extras?.mainModelFallbacks, now, width);
+    recoveryLine = compactMainModelRecoveryLine(goalRecovery, extras?.mainModelFallbacks, now, width, extras?.modelProvenance?.selected);
     if (recoveryLine) lines.push(`├─ ${paint(theme, "dim", recoveryLine)}`);
   }
   // Model provenance is a card fact, not a notification: keep it visible

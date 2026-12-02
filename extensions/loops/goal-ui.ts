@@ -885,13 +885,11 @@ function refreshUI(ctx: ExtensionContext, force = false): void {
       ...(recovery?.skipped ?? []).filter((entry) => entry.reason === "forbidden").map((entry) => entry.ref),
     ];
     const modelProvenance: ModelProvenanceDisplay = {
-      // Main-model pins are session-owned today; an explicit goal pin will be
-      // able to set primarySource:"pinned" without changing the renderer.
+      selected: sessionRef,
       primary: recovery?.primary ?? sessionRef,
       primarySource: "inherited",
       fallbackRefs,
       skippedForbiddenRefs,
-      handledTurn: state.lastModelRef ?? recovery?.active ?? sessionRef,
       ...(latestAuditProgress?.model ? {
         handledAudit: latestAuditProgress.model,
         handledAuditSource: latestAuditProgress.via,

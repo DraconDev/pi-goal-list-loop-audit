@@ -11,6 +11,31 @@ import { readState } from '../extensions/goal-loop-core.js';
 import { state, replaceState, persistStateLine } from '../extensions/goal-state.js';
 import { tick } from './harness/mock-pi.js';
 
+test('the running widget shows the live selection when recovery retains the previous primary', async () => {
+  await withPressureSession(async (pi, ctx, cwd) => {
+    const goal = state.goal!;
+    const previousModel = ctx.model!;
+    const primary = `${previousModel.provider}/${previousModel.id}`;
+    replaceState({ ...state, mainModelRecovery: {
+      primary, active: primary, attempted: [primary], attempts: 1, kind: 'goal',
+      reason: 'provider unavailable', owner: { kind: 'goal', id: goal.id },
+    } });
+    persistStateLine(cwd, state);
+
+    const selected = { provider: 'provider', id: 'chosen' };
+    ctx.model = selected as typeof ctx.model;
+    await pi.fire('model_select', { previousModel, model: selected, source: 'set' }, ctx);
+
+    const widget = ctx.ui.widgets['pi-glla'];
+    assert.ok(Array.isArray(widget));
+    const rendered = widget.join('\n');
+    assert.match(rendered, /model: current provider\/chosen/);
+    assert.doesNotMatch(rendered, /provider\/primary|handled turn:/);
+    assert.equal(readState(cwd).mainModelRecovery?.primary, primary);
+    assert.equal(pi.sent.length, 0, 'selecting a model during active work does not dispatch a second turn');
+  });
+});
+
 for (const mode of ['goal', 'list', 'loop'] as const) {
   test(`${mode}: compaction timeout automatically hands off and success retains the saved contract`, async () => {
     await withPressureSession(async (pi, ctx, cwd) => {
