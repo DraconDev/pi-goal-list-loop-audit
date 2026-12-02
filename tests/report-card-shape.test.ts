@@ -112,7 +112,7 @@ test("inline claim separators stay out of the report and next steps require a su
     const report = render({ completionSummary: inlineClaim + suffix, priorCompletionSummary: SUMMARY });
     for (const lines of [report.chatLines, report.transcriptLines]) {
       assert.ok(lines.includes("And a locked account is told how to unlock without leaking whether it exists."));
-      assert.ok(lines.includes("- **Unresolved** — Rate-limit copy still differs between the web and API paths."));
+      assert.ok(lines.includes("- Rate-limit copy still differs between the web and API paths."));
       assert.equal(lines.includes(`## ${CARD_SECTION.nextSteps}`), hasAction);
       assert.equal(lines.includes("- Check the alternate login."), hasAction);
       assert.doesNotMatch(lines.join("\n"), /Audit the remaining login templates/);
