@@ -170,17 +170,18 @@ test("fixture: repeated real continuation payloads grow context linearly and are
   // summary with a worked example — +378 chars / +378 UTF-8 bytes / +382
   // serialized bytes per payload (25_372 → 25_750 chars). Every row below
   // moved by exactly that constant × continuations; shape is unchanged.
-  assert.equal(payload.length, 25_750);
-  assert.equal(new TextEncoder().encode(payload).byteLength, 25_848);
+  // Optional Next guidance adds 162 chars and 166 serialized bytes per payload.
+  assert.equal(payload.length, 25_912);
+  assert.equal(new TextEncoder().encode(payload).byteLength, 26_010);
   assert.deepEqual(one, {
     messageCount: 3,
-    serializedBytes: 26_366,
-    textChars: 25_802,
-    estimatedTokens: 6_451,
+    serializedBytes: 26_532,
+    textChars: 25_964,
+    estimatedTokens: 6_491,
     gllaMessageCount: 1,
-    gllaSerializedBytes: 26_183,
-    gllaTextChars: 25_750,
-    gllaEstimatedTokens: 6_438,
+    gllaSerializedBytes: 26_349,
+    gllaTextChars: 25_912,
+    gllaEstimatedTokens: 6_478,
     uniqueGllaPayloadCount: 1,
     repeatedGllaPayloadCount: 0,
     repeatedGllaSerializedBytes: 0,
@@ -216,16 +217,16 @@ test("fixture: repeated real continuation payloads grow context linearly and are
   assert.equal(twelve.failedErrorOnlyCount, 0);
   assert.deepEqual(twelve, {
     messageCount: 14,
-    serializedBytes: 314_379,
-    textChars: 309_052,
-    estimatedTokens: 77_263,
+    serializedBytes: 316_371,
+    textChars: 310_996,
+    estimatedTokens: 77_749,
     gllaMessageCount: 12,
-    gllaSerializedBytes: 314_196,
-    gllaTextChars: 309_000,
-    gllaEstimatedTokens: 77_250,
+    gllaSerializedBytes: 316_188,
+    gllaTextChars: 310_944,
+    gllaEstimatedTokens: 77_736,
     uniqueGllaPayloadCount: 1,
     repeatedGllaPayloadCount: 11,
-    repeatedGllaSerializedBytes: 288_013,
+    repeatedGllaSerializedBytes: 289_839,
     failedErrorOnlyCount: 0,
     unserializableMessageCount: 0,
     provider: {
@@ -309,10 +310,10 @@ test("reported checkpoint shape stays pinned across all probe sizes", () => {
   // scripts/measure-context-growth.mjs.
   assert.deepEqual(rows, [
     { continuations: 0,  messageCount: 2,  serializedBytes: 183,  textChars: 52,  estimatedTokens: 13,  gllaMessageCount: 0,  gllaSerializedBytes: 0,  gllaTextChars: 0,  gllaEstimatedTokens: 0,  repeatedGllaPayloadCount: 0,  repeatedGllaSerializedBytes: 0,  provider: { sampleCount: 0,  inputTokens: 0,  outputTokens: 0,  cacheReadTokens: 0,  cacheWriteTokens: 0,  totalTokens: 0,  firstInputTokens: null,  latestInputTokens: null,    inputTokenDelta: null, incompleteSampleCount: 0 } },
-    { continuations: 1,  messageCount: 3,  serializedBytes: 26_366,  textChars: 25_802,  estimatedTokens: 6_451,  gllaMessageCount: 1,  gllaSerializedBytes: 26_183,  gllaTextChars: 25_750,  gllaEstimatedTokens: 6_438,  repeatedGllaPayloadCount: 0,  repeatedGllaSerializedBytes: 0,  provider: { sampleCount: 1,  inputTokens: 8_000,  outputTokens: 100,  cacheReadTokens: 0,  cacheWriteTokens: 0,  totalTokens: 8_100,  firstInputTokens: 8_000,  latestInputTokens: 8_000,    inputTokenDelta: 0, incompleteSampleCount: 0 } },
-    { continuations: 5,  messageCount: 7,  serializedBytes: 131_098,  textChars: 128_802,  estimatedTokens: 32_201,  gllaMessageCount: 5,  gllaSerializedBytes: 130_915,  gllaTextChars: 128_750,  gllaEstimatedTokens: 32_188,  repeatedGllaPayloadCount: 4,  repeatedGllaSerializedBytes: 104_732,  provider: { sampleCount: 5,  inputTokens: 60_000,  outputTokens: 510,  cacheReadTokens: 100,  cacheWriteTokens: 4,  totalTokens: 60_614,  firstInputTokens: 8_000,  latestInputTokens: 16_000,    inputTokenDelta: 8_000, incompleteSampleCount: 0 } },
-    { continuations: 12,  messageCount: 14,  serializedBytes: 314_379,  textChars: 309_052,  estimatedTokens: 77_263,  gllaMessageCount: 12,  gllaSerializedBytes: 314_196,  gllaTextChars: 309_000,  gllaEstimatedTokens: 77_250,  repeatedGllaPayloadCount: 11,  repeatedGllaSerializedBytes: 288_013,  provider: { sampleCount: 12,  inputTokens: 228_000,  outputTokens: 1_266,  cacheReadTokens: 660,  cacheWriteTokens: 12,  totalTokens: 229_938,  firstInputTokens: 8_000,  latestInputTokens: 30_000,    inputTokenDelta: 22_000, incompleteSampleCount: 0 } },
-    { continuations: 25,  messageCount: 27,  serializedBytes: 654_758,  textChars: 643_802,  estimatedTokens: 160_951,  gllaMessageCount: 25,  gllaSerializedBytes: 654_575,  gllaTextChars: 643_750,  gllaEstimatedTokens: 160_938,  repeatedGllaPayloadCount: 24,  repeatedGllaSerializedBytes: 628_392,  provider: { sampleCount: 25,  inputTokens: 800_000,  outputTokens: 2_800,  cacheReadTokens: 3_000,  cacheWriteTokens: 24,  totalTokens: 805_824,  firstInputTokens: 8_000,  latestInputTokens: 56_000,    inputTokenDelta: 48_000, incompleteSampleCount: 0 } },
+    { continuations: 1,  messageCount: 3,  serializedBytes: 26_532,  textChars: 25_964,  estimatedTokens: 6_491,  gllaMessageCount: 1,  gllaSerializedBytes: 26_349,  gllaTextChars: 25_912,  gllaEstimatedTokens: 6_478,  repeatedGllaPayloadCount: 0,  repeatedGllaSerializedBytes: 0,  provider: { sampleCount: 1,  inputTokens: 8_000,  outputTokens: 100,  cacheReadTokens: 0,  cacheWriteTokens: 0,  totalTokens: 8_100,  firstInputTokens: 8_000,  latestInputTokens: 8_000,    inputTokenDelta: 0, incompleteSampleCount: 0 } },
+    { continuations: 5,  messageCount: 7,  serializedBytes: 131_928,  textChars: 129_612,  estimatedTokens: 32_403,  gllaMessageCount: 5,  gllaSerializedBytes: 131_745,  gllaTextChars: 129_560,  gllaEstimatedTokens: 32_390,  repeatedGllaPayloadCount: 4,  repeatedGllaSerializedBytes: 105_396,  provider: { sampleCount: 5,  inputTokens: 60_000,  outputTokens: 510,  cacheReadTokens: 100,  cacheWriteTokens: 4,  totalTokens: 60_614,  firstInputTokens: 8_000,  latestInputTokens: 16_000,    inputTokenDelta: 8_000, incompleteSampleCount: 0 } },
+    { continuations: 12,  messageCount: 14,  serializedBytes: 316_371,  textChars: 310_996,  estimatedTokens: 77_749,  gllaMessageCount: 12,  gllaSerializedBytes: 316_188,  gllaTextChars: 310_944,  gllaEstimatedTokens: 77_736,  repeatedGllaPayloadCount: 11,  repeatedGllaSerializedBytes: 289_839,  provider: { sampleCount: 12,  inputTokens: 228_000,  outputTokens: 1_266,  cacheReadTokens: 660,  cacheWriteTokens: 12,  totalTokens: 229_938,  firstInputTokens: 8_000,  latestInputTokens: 30_000,    inputTokenDelta: 22_000, incompleteSampleCount: 0 } },
+    { continuations: 25,  messageCount: 27,  serializedBytes: 658_908,  textChars: 647_852,  estimatedTokens: 161_963,  gllaMessageCount: 25,  gllaSerializedBytes: 658_725,  gllaTextChars: 647_800,  gllaEstimatedTokens: 161_950,  repeatedGllaPayloadCount: 24,  repeatedGllaSerializedBytes: 632_376,  provider: { sampleCount: 25,  inputTokens: 800_000,  outputTokens: 2_800,  cacheReadTokens: 3_000,  cacheWriteTokens: 24,  totalTokens: 805_824,  firstInputTokens: 8_000,  latestInputTokens: 56_000,    inputTokenDelta: 48_000, incompleteSampleCount: 0 } },
   ]);
 });
 
