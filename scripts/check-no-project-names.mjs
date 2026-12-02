@@ -146,9 +146,20 @@ function git(args) {
   }
 }
 
-function newestTag() {
-  const tag = git(["describe", "--tags", "--abbrev=0"]);
-  return tag && tag.length > 0 ? tag : undefined;
+function releaseBase() {
+  const describe = ["describe", "--tags", "--match", "v[0-9]*", "--abbrev=0"];
+  if (!git([...describe, "--exact-match", "HEAD"])) return git(describe);
+  // The publish job checks out the release tag. Compare against its parent’s
+  // nearest release, or the empty tree when publishing the very first one.
+  return git([...describe, "HEAD^"]) || git(["hash-object", "-t", "tree", "--stdin"]);
+}
+
+const trackedExports = git(["ls-files", "--", ":(top,glob)codex-session-*.md",
+  ":(top,glob)????-??-??-??????-local-command-*.txt",
+  ":(top,glob)????-??-??-??????-command-name*.txt"]);
+if (trackedExports) {
+  console.error("no-project-names: tracked session exports in the public mirror; untrack them and keep the local copies.");
+  process.exit(1);
 }
 
 function inScope(relPath) {
@@ -160,36 +171,17 @@ function inScope(relPath) {
 /** Added lines only, as `file -> lineNumber -> text`. `-U0` keeps the diff
  * small: we only need the new side. */
 function addedLines(base) {
-  const diff = git(["diff", "--unified=0", "--no-color", "--no-ext-diff", base, "--"]);
+  const diff = git(["diff", "--unified=0", "--no-color", "--no-ext-diff", base, "--", ...SCAN_FILES, ...SCAN_PREFIXES]);
   if (diff === undefined) return undefined;
-  const result = [];
-  let file;
-  for (const line of diff.split("\n")) {
-    if (line.startsWith("+++ b/")) {
-      file = line.slice("+++ b/".length);
-      continue;
-    }
-    if (line.startsWith("+++ ") || line.startsWith("--- ")) continue;
-    if (!file || !line.startsWith("@@")) continue;
-    // @@ -a,b +c,d @@ — the new-side start is the second number group.
-    const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(line);
-    if (!hunk) continue;
-    result.push({ file, start: Number(hunk[1]), count: hunk[2] === undefined ? 1 : Number(hunk[2]) });
-  }
-  // Re-walk to attach the actual added text to each hunk.
   const out = [];
   let fileB;
   let cursor = -1;
-  let hunkIdx = -1;
-  const hunks = [];
   for (const line of diff.split("\n")) {
     if (line.startsWith("+++ b/")) { fileB = line.slice("+++ b/".length); continue; }
     if (line.startsWith("+++ ") || line.startsWith("--- ")) continue;
     const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(line);
     if (hunk) {
       cursor = Number(hunk[1]);
-      hunkIdx++;
-      hunks.length = 0;
       continue;
     }
     if (line.startsWith("+") && !line.startsWith("+++")) {
@@ -199,7 +191,6 @@ function addedLines(base) {
       cursor++;
     }
   }
-  void result; void hunkIdx; void hunks;
   return out;
 }
 
@@ -242,7 +233,7 @@ if (names.length === 0 && hashed.hashes.size === 0) {
 }
 const pattern = buildPattern(names);
 
-const base = BASE_ARG ?? newestTag();
+const base = BASE_ARG ?? releaseBase();
 const judged = base ? addedLines(base) : undefined;
 // A missing base is the difference between judging this release and failing
 // every release: without tags (shallow clone, fresh tarball) the gate cannot
