@@ -2723,13 +2723,7 @@ function registerAgentTools(pi: any): void {
           recoveryEpisodeKey,
           recoveryNoticeKeys: durableCompletionClaim.recoveryNoticeKeys ?? [],
           automaticRecoveryAttempted: durableCompletionClaim.automaticRecoveryAttempted ?? false,
-          auditorFailureClass: auditorResultFailureClass({
-            approved: false,
-            disapproved: false,
-            output: "",
-            model: "",
-            error: failureCopy.diagnostic,
-          }),
+          auditorFailureClass: auditorResultFailureClass({ error: failureCopy.diagnostic }),
           auditorFailureAt: new Date().toISOString(),
         };
         if (typeof scheduleParkedCompletionAuditRecovery === "function") {

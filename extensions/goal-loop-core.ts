@@ -2199,11 +2199,11 @@ export function appendAuditVerdict(history: AuditVerdict[], entry: AuditVerdict)
   history.push(entry);
   if (history.length > 20) {
     const overflow = history.length - 20;
-    const lastReview = history.findLastIndex(isIndependentAuditVerdict);
-    if (lastReview >= 0 && lastReview < overflow) {
+    const lastReview = [...history].reverse().find(isIndependentAuditVerdict);
+    if (lastReview && history.lastIndexOf(lastReview) < overflow) {
       // Keep the latest reviewer outcome even across a long run of gates or
       // failed attempts. The separate audit log still has the removed rows.
-      history.splice(0, overflow + 1, history[lastReview]!);
+      history.splice(0, overflow + 1, lastReview);
     } else {
       history.splice(0, overflow);
     }
