@@ -69,6 +69,7 @@ const dir = process.argv[process.argv.indexOf("--job-dir") + 1];
 ${ATOMIC_JSON_SOURCE}
 const verdictKey = await readVerdictKey();
 const request = JSON.parse(await readFile(dir + "/request.json", "utf8"));
+if (process.env.FAKE_REQUEST_COPY) await writeFile(process.env.FAKE_REQUEST_COPY, JSON.stringify(request));
 const progress = {
   protocolVersion: 1, attemptId: request.attemptId, requestHash: request.requestHash,
   phase: "running", elapsedMs: 1,
@@ -1791,6 +1792,33 @@ test("strict challenge: the parent refuses a legacy or skipped approval", async 
       assert.equal(result.challenge, challenge);
     } finally { await cleanup(dir); }
   }
+});
+
+test("the detached request scopes rework and challenge policy to the current reviewed revision", async () => {
+  const dir = await setup();
+  const requestCopy = path.join(dir, "worker-request.json");
+  const review = { approved: false, disapproved: true, revision: 1, model: "test/reviewer", report: "## Required fixes\n- Verify the recovered check" };
+  const gateAt = "2026-12-08T10:00:00.000Z";
+  const auditHistory = [
+    { ...review, at: "2026-12-08T08:00:00.000Z" },
+    { ...review, at: "2026-12-08T09:00:00.000Z", superseded: true, supersededBy: `disapproval:${gateAt}` },
+    { ...review, at: gateAt, model: "deterministic-pre-audit", report: "Check exit 1" },
+  ];
+  try {
+    for (const revision of [1, 2]) {
+      const result = await runDetachedGoalCompletionAuditor({
+        cwd: dir, goal: { ...goal, revision, auditHistory }, model: "test/provider-model", auditTier: "full",
+        runtime: { workerPath: workerPathFor(dir), env: { FAKE_REQUEST_COPY: requestCopy }, pollIntervalMs: 10 },
+      });
+      assert.equal(result.disapproved, true);
+      const request = JSON.parse(await readFile(requestCopy, "utf8"));
+      const rework = revision === 1;
+      assert.equal(request.reworkRound, rework ? true : undefined);
+      assert.equal(request.challenge, rework ? false : undefined);
+      assert.equal(request.challengeSkip, rework ? "rework-streak" : undefined);
+      assert.equal(request.prompt.includes("Verify the recovered check"), rework);
+    }
+  } finally { await cleanup(dir); }
 });
 
 test("v0.38.81: the dispatch-decided tier stamps onto the result", async () => {
