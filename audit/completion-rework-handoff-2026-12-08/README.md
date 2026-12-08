@@ -14,3 +14,9 @@ An operator reported a goal that showed all tasks checked off while completion s
 - The status card can display `EXECUTION UNCONFIRMED` between worker events. The live label requires recent worker evidence. The recorded worker continued reporting activity and eventually returned a verdict.
 
 Regression coverage reproduces the absent corrections and overload classification and checks that rework excludes settled revisions and quoted findings. [Rework regression tests](../../tests/rework-round-scope.test.ts)
+
+## Follow-up
+
+Fixture replay found that a failed pre-audit command could retire the open review and that repeated failures could evict it. Gate results now leave the review available. The detached request uses the same current-revision history for open corrections, shield gaps, and falsification scope. A captured worker request verifies that a contract revision restarts the falsification streak. [Detached worker tests](../../tests/auditor-process.test.ts)
+
+Worker result validation, candidate fallback, and durable recovery use one failure classifier. The regression exercises overload, transport interruption, context exhaustion, a watchdog timeout, and a worker exit containing an HTTP error from stderr. It checks the resulting decision to continue the prior transcript or start fresh. [Rework and recovery tests](../../tests/rework-round-scope.test.ts)

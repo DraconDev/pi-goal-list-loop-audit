@@ -61,7 +61,7 @@ export function isVisualGoal(goal: Goal): boolean {
 // Result type
 // =================================================================
 
-/** The prompt and both dispatch sites use the same live disapproval. */
+/** The prompt and worker request use the same live disapproval. */
 export function isReworkRound(goal: Pick<Goal, "auditHistory" | "revision"> | undefined): boolean {
   return liveDisapproval(currentAuditReviewHistory(goal)) !== undefined;
 }

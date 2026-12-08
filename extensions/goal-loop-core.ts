@@ -2187,8 +2187,8 @@ export function markSupersededObjections(history: AuditVerdict[], byRef: string,
  * (detached and manual-verify sites both call this — the two
  * hand-rolled push blocks drifted apart before). Scope transitions:
  * An independent result can retire older disapprovals. A failed gate can
- * retire an earlier gate. Keep the most recent independent review within
- * the 20-entry history so interruptions cannot evict its corrections. */
+ * retire an earlier gate. Keep the latest unresolved review within the
+ * 20-entry history so interruptions cannot evict its corrections. */
 export function appendAuditVerdict(history: AuditVerdict[], entry: AuditVerdict): AuditVerdict[] {
   if (restoreGateSupersededReviews(history)) backfillSupersededObjections(history);
   if (entry.disapproved && !entry.error) {
@@ -2200,9 +2200,9 @@ export function appendAuditVerdict(history: AuditVerdict[], entry: AuditVerdict)
   if (history.length > 20) {
     const overflow = history.length - 20;
     const lastReview = [...history].reverse().find(isIndependentAuditVerdict);
-    if (lastReview && history.lastIndexOf(lastReview) < overflow) {
-      // Keep the latest reviewer outcome even across a long run of gates or
-      // failed attempts. The separate audit log still has the removed rows.
+    if (lastReview && (lastReview.disapproved || lastReview.regressionShieldPassed === false)
+      && history.lastIndexOf(lastReview) < overflow) {
+      // The separate audit log still has the removed rows.
       history.splice(0, overflow + 1, lastReview);
     } else {
       history.splice(0, overflow);

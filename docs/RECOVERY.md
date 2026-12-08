@@ -214,6 +214,12 @@ had. A deliberate stop — "automatic recovery is off", "the recovery horizon wa
 reached", "the cursor could not be persisted" — is never resumed by automation:
 those are decisions, not outages.
 
+A failed pre-audit check leaves the latest reviewer corrections available for
+the next detached review, even when repeated failures fill the current audit
+history. The brief and falsification pass use the review history for the current
+contract revision. If the latest review of that revision was blocked by the
+regression shield, the brief includes its missing evidence requirements.
+
 **A quoted reset is waited for, and a stall is not.** When the provider names a
 deadline (`resets <ISO>`, even a week away) the audit waits for it instead of
 re-arming a five-minute timer for the whole outage. When it names nothing, the
