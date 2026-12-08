@@ -1,9 +1,9 @@
 import { extractRequiredFixSeverities, sanitizeProviderAuditReport } from './goal-loop-core.js';
 import { humanTextPreview } from './human-handoff.js';
 
-/** Human-facing projection only: raw evidence and the complete executor brief
- * stay in the saved audit report. Never infer objections from evidence logs. */
-export function auditReworkOverview(report: string): { count: number; items: string[]; redacted: boolean } {
+/** Extract the final corrections from report prose. Evidence and fenced quotes
+ * can contain copies of earlier findings and cannot supply live objections. */
+export function auditReworkReport(report: string) {
   const safe = sanitizeProviderAuditReport(report);
   // Some older stored reports contain literal escaped line breaks. Decode
   // only that single-line report shape for presentation, never its archive.
@@ -33,16 +33,21 @@ export function auditReworkOverview(report: string): { count: number; items: str
     if (/<evidence\b/i.test(line) && /<\/evidence\s*>/i.test(line)) continue;
     if (/^\s*<evidence\b/i.test(line)) { evidence = true; continue; }
     if (marker) { fence = marker; continue; }
-    visible.push(line);
+    if (!/^\s*<(?:approved|disapproved)\s*\/>\s*$/i.test(line)) visible.push(line);
   }
   // A falsification round can supersede an earlier verdict's objections.
   const prose = visible.join('\n');
   const lastHeading = [...prose.matchAll(/^##\s+Required fixes\s*$/gim)].at(-1);
   const section = lastHeading ? prose.slice(lastHeading.index) : '';
-  const required = extractRequiredFixSeverities(section);
+  return { prose, required: extractRequiredFixSeverities(section), redacted: /provider diagnostic redacted/i.test(safe) };
+}
+
+/** Compact projection for the UI. The saved report holds the full review. */
+export function auditReworkOverview(report: string): { count: number; items: string[]; redacted: boolean } {
+  const { required, redacted } = auditReworkReport(report);
   return {
     count: required.length,
-    redacted: /provider diagnostic redacted/i.test(safe),
+    redacted,
     items: required.slice(0, 3).map(fix => humanTextPreview(fix.text.replace(/^\[(?:HIGH|MED|LOW)\]\s*/, ''), 160)),
   };
 }
