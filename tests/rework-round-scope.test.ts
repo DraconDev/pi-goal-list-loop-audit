@@ -40,8 +40,8 @@ function goalWith(entries: Array<Record<string, unknown>>): Goal {
   } as unknown as Goal;
 }
 
-const DISAPPROVED = { at: "2026-10-20T00:00:00.000Z", disapproved: true, output: "gap: the marker crashes\n<disapproved/>" };
-const APPROVED = { at: "2026-10-20T00:00:00.000Z", approved: true, output: "fine\n<approved/>" };
+const DISAPPROVED = { at: "2026-10-20T00:00:00.000Z", disapproved: true, model: "fixture/reviewer", report: "gap: the marker crashes\n<disapproved/>" };
+const APPROVED = { at: "2026-10-20T00:00:00.000Z", approved: true, model: "fixture/reviewer", report: "fine\n<approved/>" };
 
 test("a rework round's brief bounds its verification to the open objections", () => {
   const rework = buildGoalAuditorPrompt(goalWith([DISAPPROVED]), "done", "verified");
@@ -60,6 +60,48 @@ test("a first round carries no rework scope bound", () => {
   assert.doesNotMatch(first, /REWORK ROUND —/);
   for (const rule of REWORK_SCOPE_RULES) {
     assert.ok(!first.includes(rule), "a first round is not a rework round");
+  }
+});
+
+test("the detached rework brief includes the current objections, excluding prior rounds and quoted evidence", () => {
+  const latest = {
+    ...DISAPPROVED,
+    at: "2026-10-21T00:00:00.000Z",
+    revision: 2,
+    report: [
+      "## Required fixes",
+      "1. [MED] Move the capture after navigation in `scripts/journey.mjs`.",
+      "2. [MED] Verify the second step with `<target>` & both engines.",
+      "<evidence>",
+      "## Required fixes",
+      "- Quoted stale objection",
+      "</evidence>",
+      "<disapproved/>",
+    ].join("\n"),
+  };
+  const goal = { ...goalWith([
+    { ...DISAPPROVED, revision: 2, report: "## Required fixes\n- Superseded correction" },
+    latest,
+    { model: "fixture/reviewer", error: "server_is_overloaded" },
+  ]), revision: 2 };
+  const historyBefore = JSON.stringify(goal.auditHistory);
+  const prompt = buildGoalAuditorPrompt(goal, "done", "verified");
+  const objections = prompt.match(/<prior_audit_objections>\n([\s\S]+?)\n<\/prior_audit_objections>/)?.[1];
+  assert.ok(objections, "the standalone worker must receive the report's required corrections");
+  assert.match(objections, /\[MED\] Move the capture after navigation in `scripts\/journey\.mjs`/);
+  assert.match(objections, /`&lt;target&gt;` &amp; both engines/);
+  assert.doesNotMatch(objections, /Quoted stale objection|Superseded correction|server_is_overloaded|<disapproved/);
+  assert.equal(JSON.stringify(goal.auditHistory), historyBefore, "rendering must not mutate the live history");
+});
+
+test("legacy disapproval prose is available for rework but settled revisions have no open objections", () => {
+  assert.match(buildGoalAuditorPrompt(goalWith([DISAPPROVED]), "done", "verified"), /<prior_audit_objections>\ngap: the marker crashes/);
+  for (const goal of [
+    goalWith([DISAPPROVED, APPROVED]),
+    { ...goalWith([{ ...DISAPPROVED, revision: 1 }]), revision: 2 },
+  ]) {
+    assert.equal(isReworkRound(goal), false);
+    assert.doesNotMatch(buildGoalAuditorPrompt(goal, "done", "verified"), /REWORK ROUND|<prior_audit_objections>/);
   }
 });
 
@@ -119,6 +161,8 @@ test("an empty provider response is a transient provider failure, not a missing 
   assert.equal(classified("Provider returned an empty response"), "provider",
     "an empty provider response is a transient provider failure");
   assert.equal(classified("RPC stream failed: 503 upstream"), "provider");
+  assert.equal(classified("server_is_overloaded: Our servers are currently overloaded. Please try again later."), "provider");
+  assert.equal(classified("route_rate_limit_exceeded: Rate limit exceeded"), "provider");
   // LOCAL failures keep the no-verdict treatment: a dead worker, a missing
   // marker and a malformed result are not provider blips, and they must not
   // be pushed onto the provider ladder.
