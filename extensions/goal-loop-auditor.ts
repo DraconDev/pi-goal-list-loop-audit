@@ -203,8 +203,14 @@ export function buildGoalAuditorPrompt(
   // it, tell THIS run exactly which contract items went unreferenced — the
   // auditor quotes evidence for them explicitly and the loop converges
   // instead of repeating the same gap.
-  const shieldGaps = [...(goal.auditHistory ?? [])].reverse().find((v) => v.regressionShieldPassed === false)?.regressionShieldMissing;
   const history = currentAuditHistory(goal);
+  // Shield gaps belong to the latest judged result for this contract
+  // revision. An older blocked approval must not reappear after a later clean
+  // approval, disapproval, or contract revision.
+  const latestJudged = history.at(-1);
+  const shieldGaps = latestJudged?.regressionShieldPassed === false
+    ? latestJudged.regressionShieldMissing
+    : undefined;
   const priorDisapproval = liveDisapproval(history);
   const priorDisapprovals = history.filter((verdict) => verdict.disapproved).length;
   const { required, prose } = auditReworkReport(priorDisapproval?.report ?? "");

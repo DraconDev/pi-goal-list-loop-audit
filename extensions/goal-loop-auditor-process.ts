@@ -2230,6 +2230,8 @@ export function isWorkerStallError(error: string | undefined): boolean {
 
 function failedResultClass(error: string | undefined): AuditorInfrastructureClass {
   if (/^Auditor (?:exceeded|stalled)\b/i.test(error ?? "")) return "timeout";
+  if (isContextExhaustionError(error)) return "context-exhausted";
+  if (/(?:spawn|launch failed|transport|aborted)/i.test(error ?? "")) return "transport";
   // A worker may emit only the provider's diagnostic, such as
   // server_is_overloaded, with no HTTP status. Use the same outage evidence
   // here as the candidate fallback and keep local verdict failures separate.

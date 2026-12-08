@@ -2168,13 +2168,22 @@ export function markSupersededObjections(history: AuditVerdict[], byRef: string)
  * state irrelevant, the claim passed audit) clears the pin. Errors and
  * impossibles never touch the flags. Caps the history at 20, as before. */
 export function appendAuditVerdict(history: AuditVerdict[], entry: AuditVerdict): AuditVerdict[] {
-  if (entry.disapproved && !entry.error) {
+  // Mechanical pre-audit rows report a gate result, not an auditor judgment.
+  // They must not retire the live reviewer objection that the next rework
+  // prompt needs to carry forward.
+  if (entry.disapproved && !entry.error && !isMechanicalPreAuditVerdict(entry)) {
     markSupersededObjections(history, `disapproval:${entry.at}`);
   } else if (entry.approved && !entry.error) {
     markSupersededObjections(history, `approval:${entry.at}`);
   }
   history.push(entry);
-  if (history.length > 20) history.splice(0, history.length - 20);
+  if (history.length > 20) {
+    const live = history.find((verdict) => verdict.disapproved
+      && !verdict.superseded && !isMechanicalPreAuditVerdict(verdict));
+    const kept = history.slice(-20);
+    if (live && !kept.includes(live)) kept[0] = live;
+    history.splice(0, history.length, ...kept);
+  }
   return history;
 }
 
