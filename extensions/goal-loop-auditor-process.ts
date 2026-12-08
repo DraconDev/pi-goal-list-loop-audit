@@ -2230,6 +2230,10 @@ export function isWorkerStallError(error: string | undefined): boolean {
 
 function failedResultClass(error: string | undefined): AuditorInfrastructureClass {
   if (/^Auditor (?:exceeded|stalled)\b/i.test(error ?? "")) return "timeout";
+  // A worker-owned exit remains local even when stderr includes a provider
+  // status. The worker never produced a verdict, so retrying its transcript
+  // on the provider lane would misclassify a local failure.
+  if (/worker exited|produced no (?:output|verdict)|identity\/request-hash mismatch|invalid auditor|unsupported tool/i.test(error ?? "")) return "no-verdict";
   if (isContextExhaustionError(error)) return "context-exhausted";
   if (/(?:spawn|launch failed|transport|aborted)/i.test(error ?? "")) return "transport";
   // A worker may emit only the provider's diagnostic, such as
