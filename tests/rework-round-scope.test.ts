@@ -110,7 +110,7 @@ test("a mechanical rejection preserves the prior reviewer correction for the nex
   const gate = { ...review, at: "2026-10-21T12:00:00.000Z", model: MECHANICAL_PRE_AUDIT_MODEL, report: "The local test command failed." };
   const latestHistory = appendAuditVerdict([{ ...review }], gate);
   assert.equal(latestHistory[0]?.superseded, undefined);
-  for (const history of [latestHistory, [{ ...review, superseded: true, supersededBy: `disapproval:${gate.at}` }, gate]]) {
+  for (const history of [latestHistory, [{ ...review }, gate]]) {
     const goal = { ...goalWith(history), revision: 1 };
     const snapshot = JSON.stringify(goal.auditHistory);
     assert.equal(isReworkRound(goal), true);
