@@ -27,7 +27,7 @@ import * as path from "node:path";
 import { buildGoalAuditorPrompt, isReworkRound } from "../extensions/goal-loop-auditor.js";
 import { validateCompletedAuditorResult } from "../extensions/goal-loop-auditor-process.js";
 import { buildChallengePrompt, buildContinuationPrompt, REWORK_SCOPE_RULES } from "../scripts/auditor-round-prompts.mjs";
-import type { Goal } from "../extensions/goal-loop-core.ts";
+import { appendAuditVerdict, MECHANICAL_PRE_AUDIT_MODEL, type AuditVerdict, type Goal } from "../extensions/goal-loop-core.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 
@@ -40,8 +40,8 @@ function goalWith(entries: Array<Record<string, unknown>>): Goal {
   } as unknown as Goal;
 }
 
-const DISAPPROVED = { at: "2026-10-20T00:00:00.000Z", disapproved: true, model: "fixture/reviewer", report: "gap: the marker crashes\n<disapproved/>" };
-const APPROVED = { at: "2026-10-20T00:00:00.000Z", approved: true, model: "fixture/reviewer", report: "fine\n<approved/>" };
+const DISAPPROVED = { at: "2026-10-20T00:00:00.000Z", approved: false, disapproved: true, model: "fixture/reviewer", report: "gap: the marker crashes\n<disapproved/>" };
+const APPROVED = { at: "2026-10-21T00:00:00.000Z", approved: true, disapproved: false, model: "fixture/reviewer", report: "fine\n<approved/>" };
 
 test("a rework round's brief bounds its verification to the open objections", () => {
   const rework = buildGoalAuditorPrompt(goalWith([DISAPPROVED]), "done", "verified");
@@ -105,6 +105,45 @@ test("legacy disapproval prose is available for rework but settled revisions hav
   }
 });
 
+test("a mechanical rejection preserves the prior reviewer correction for the next detached audit", () => {
+  const review = { ...DISAPPROVED, revision: 1 };
+  const gate = { ...review, at: "2026-10-21T12:00:00.000Z", model: MECHANICAL_PRE_AUDIT_MODEL, report: "The local test command failed." };
+  const latestHistory = appendAuditVerdict([{ ...review }], gate);
+  assert.equal(latestHistory[0]?.superseded, undefined);
+  for (const history of [latestHistory, [{ ...review, superseded: true, supersededBy: `disapproval:${gate.at}` }, gate]]) {
+    const goal = { ...goalWith(history), revision: 1 };
+    const snapshot = JSON.stringify(goal.auditHistory);
+    assert.equal(isReworkRound(goal), true);
+    const prompt = buildGoalAuditorPrompt(goal, "done", "verified");
+    assert.match(prompt, /<prior_audit_objections>\ngap: the marker crashes/);
+    assert.doesNotMatch(prompt, /The local test command failed/);
+    assert.equal(JSON.stringify(goal.auditHistory), snapshot);
+  }
+});
+
+test("the bounded audit history retains the latest review across repeated verification interruptions", () => {
+  const history: AuditVerdict[] = [];
+  appendAuditVerdict(history, { ...DISAPPROVED, revision: 1 });
+  for (let i = 0; i < 21; i++) {
+    appendAuditVerdict(history, { ...DISAPPROVED, at: new Date(Date.UTC(2026, 10, 1, i)).toISOString(), revision: 1,
+      model: MECHANICAL_PRE_AUDIT_MODEL, report: "The local test command failed." });
+  }
+  assert.equal(history.length, 20);
+  assert.match(buildGoalAuditorPrompt({ ...goalWith(history.map((entry) => ({ ...entry }))), revision: 1 }, "done", "verified"), /<prior_audit_objections>\ngap: the marker crashes/);
+});
+
+test("shield objections are scoped to the latest review of the current contract", () => {
+  const blocked = { ...APPROVED, revision: 1, regressionShieldPassed: false, regressionShieldMissing: ["old evidence requirement"] };
+  assert.match(buildGoalAuditorPrompt({ ...goalWith([blocked]), revision: 1 }, "done", "verified"), /old evidence requirement/);
+  const resolved = { ...APPROVED, revision: 1, regressionShieldPassed: true };
+  for (const goal of [
+    { ...goalWith([blocked]), revision: 2 },
+    { ...goalWith([blocked, resolved]), revision: 1 },
+  ]) {
+    assert.doesNotMatch(buildGoalAuditorPrompt(goal, "done", "verified"), /old evidence requirement/);
+  }
+});
+
 test("the falsification pass of a rework round is scoped to the open objections", () => {
   const brief = buildGoalAuditorPrompt(goalWith([DISAPPROVED]), "done", "verified");
   const rework = buildChallengePrompt(brief, "round 1 report\n<approved/>", true);
@@ -163,11 +202,13 @@ test("an empty provider response is a transient provider failure, not a missing 
   assert.equal(classified("RPC stream failed: 503 upstream"), "provider");
   assert.equal(classified("server_is_overloaded: Our servers are currently overloaded. Please try again later."), "provider");
   assert.equal(classified("route_rate_limit_exceeded: Rate limit exceeded"), "provider");
+  assert.equal(classified("maximum context length is 200000 tokens, you requested 210000"), "context-exhausted");
+  assert.equal(classified("RPC transport interrupted"), "transport");
   // LOCAL failures keep the no-verdict treatment: a dead worker, a missing
   // marker and a malformed result are not provider blips, and they must not
   // be pushed onto the provider ladder.
   assert.equal(classified("auditor produced no verdict marker"), "no-verdict");
-  assert.equal(classified("auditor worker exited without an atomic result"), "no-verdict");
+  assert.equal(classified("auditor worker exited without an atomic result (HTTP 503 in stderr)"), "no-verdict");
   assert.equal(classified("auditor produced no output"), "no-verdict");
 });
 
