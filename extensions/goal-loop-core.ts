@@ -2019,6 +2019,33 @@ export function isMechanicalPreAuditVerdict(verdict: Pick<AuditVerdict, "model">
   return verdict.model === MECHANICAL_PRE_AUDIT_MODEL;
 }
 
+function isIndependentAuditVerdict(verdict: AuditVerdict): boolean {
+  return !verdict.error && !isMechanicalPreAuditVerdict(verdict)
+    && (verdict.approved || verdict.disapproved || verdict.impossible === true);
+}
+
+/** Older writers let a failed gate supersede an independent review. Repair
+ * only references to a gate still identifiable in the saved history. */
+function restoreGateSupersededReviews(history: AuditVerdict[]): void {
+  const gateRefs = new Set(history.filter((verdict) => verdict.disapproved && !verdict.error
+    && isMechanicalPreAuditVerdict(verdict)).map((verdict) => `disapproval:${verdict.at}`));
+  for (const verdict of history) {
+    if (!isIndependentAuditVerdict(verdict) || !verdict.supersededBy || !gateRefs.has(verdict.supersededBy)) continue;
+    delete verdict.superseded;
+    delete verdict.supersededBy;
+  }
+}
+
+/** Review history for a detached audit of the current contract. Copy entries
+ * because the objection selector backfills legacy supersession in place. */
+export function currentAuditReviewHistory(goal: Pick<Goal, "auditHistory" | "revision"> | undefined): AuditVerdict[] {
+  const history = (goal?.auditHistory ?? []).map((verdict) => ({ ...verdict }));
+  restoreGateSupersededReviews(history);
+  const revision = goal?.revision ?? 0;
+  return history.filter((verdict) => isIndependentAuditVerdict(verdict)
+    && (verdict.revision === undefined || verdict.revision === revision));
+}
+
 /** v0.38.103: the trailing streak counted by a cap should be rounds an
  * auditor actually JUDGED, and all by the SAME auditor.
  *
@@ -2099,14 +2126,7 @@ export function backfillSupersededObjections(history: AuditVerdict[]): number {
     const trigger = history[i]!;
     if (!((trigger.disapproved && !trigger.error) || (trigger.approved && !trigger.error))) continue;
     const byRef = trigger.disapproved ? `disapproval:${trigger.at}` : `approval:${trigger.at}`;
-    for (let j = 0; j < i; j++) {
-      const older = history[j]!;
-      if (older.disapproved && !older.superseded) {
-        older.superseded = true;
-        older.supersededBy = byRef;
-        n++;
-      }
-    }
+    n += markSupersededObjections(history.slice(0, i), byRef, isMechanicalPreAuditVerdict(trigger));
   }
   return n;
 }
@@ -2126,7 +2146,7 @@ export function liveDisapproval(history: AuditVerdict[]): AuditVerdict | undefin
   for (let i = history.length - 1; i >= 0; i--) {
     const v = history[i]!;
     if (v.superseded) continue;
-    if (v.disapproved) return v;
+    if (v.disapproved && !v.error) return v;
   }
   return undefined;
 }
@@ -2140,7 +2160,7 @@ export function countLiveDisapprovals(history: AuditVerdict[]): number {
   backfillSupersededObjections(history);
   let n = 0;
   for (const v of history) {
-    if (v.disapproved && !v.superseded) n++;
+    if (v.disapproved && !v.error && !v.superseded) n++;
   }
   return n;
 }
@@ -2148,10 +2168,10 @@ export function countLiveDisapprovals(history: AuditVerdict[]): number {
 /** v0.38.21: retire every live disapproval in place. Returns the count
  * retired. Infrastructure entries are transparent (never verdicts, never
  * retired); approvals and impossibles are left for their own paths. */
-export function markSupersededObjections(history: AuditVerdict[], byRef: string): number {
+export function markSupersededObjections(history: AuditVerdict[], byRef: string, mechanicalOnly = false): number {
   let n = 0;
   for (const v of history) {
-    if (v.disapproved && !v.superseded) {
+    if (v.disapproved && !v.error && !v.superseded && (!mechanicalOnly || isMechanicalPreAuditVerdict(v))) {
       v.superseded = true;
       v.supersededBy = byRef;
       n++;
@@ -2168,21 +2188,23 @@ export function markSupersededObjections(history: AuditVerdict[], byRef: string)
  * state irrelevant, the claim passed audit) clears the pin. Errors and
  * impossibles never touch the flags. Caps the history at 20, as before. */
 export function appendAuditVerdict(history: AuditVerdict[], entry: AuditVerdict): AuditVerdict[] {
-  // Mechanical pre-audit rows report a gate result, not an auditor judgment.
-  // They must not retire the live reviewer objection that the next rework
-  // prompt needs to carry forward.
-  if (entry.disapproved && !entry.error && !isMechanicalPreAuditVerdict(entry)) {
-    markSupersededObjections(history, `disapproval:${entry.at}`);
+  restoreGateSupersededReviews(history);
+  if (entry.disapproved && !entry.error) {
+    markSupersededObjections(history, `disapproval:${entry.at}`, isMechanicalPreAuditVerdict(entry));
   } else if (entry.approved && !entry.error) {
     markSupersededObjections(history, `approval:${entry.at}`);
   }
   history.push(entry);
   if (history.length > 20) {
-    const live = history.find((verdict) => verdict.disapproved
-      && !verdict.superseded && !isMechanicalPreAuditVerdict(verdict));
-    const kept = history.slice(-20);
-    if (live && !kept.includes(live)) kept[0] = live;
-    history.splice(0, history.length, ...kept);
+    const overflow = history.length - 20;
+    const lastReview = history.findLastIndex(isIndependentAuditVerdict);
+    if (lastReview >= 0 && lastReview < overflow) {
+      // Keep the latest reviewer outcome even across a long run of gates or
+      // failed attempts. The separate audit log still has the removed rows.
+      history.splice(0, overflow + 1, history[lastReview]!);
+    } else {
+      history.splice(0, overflow);
+    }
   }
   return history;
 }

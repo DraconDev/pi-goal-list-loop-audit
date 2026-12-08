@@ -14,8 +14,8 @@
  * evidence-free approvals.
  */
 
-import type { AuditVerdict, AuditorInfrastructureClass, Goal } from "./goal-loop-core.js";
-import { isMechanicalPreAuditVerdict, liveDisapproval, MAX_TELEMETRY_FILES, renderGoalMarkdown } from "./goal-loop-core.js";
+import type { AuditorInfrastructureClass, Goal } from "./goal-loop-core.js";
+import { currentAuditReviewHistory, liveDisapproval, MAX_TELEMETRY_FILES, renderGoalMarkdown } from "./goal-loop-core.js";
 import { auditReworkReport } from "./audit-rework-handoff.js";
 import { DURABLE_SOLUTION_POLICY, solutionJudgmentBrief } from "./durable-solution.js";
 import { VERIFICATION_VALUE_REVIEW_POLICY } from "./verification-value.js";
@@ -61,19 +61,9 @@ export function isVisualGoal(goal: Goal): boolean {
 // Result type
 // =================================================================
 
-function currentAuditHistory(goal: Pick<Goal, "auditHistory" | "revision"> | undefined): AuditVerdict[] {
-  const revision = goal?.revision ?? 0;
-  return (goal?.auditHistory ?? [])
-    .filter((verdict) => !verdict.error && !isMechanicalPreAuditVerdict(verdict)
-      && (verdict.revision === undefined || verdict.revision === revision))
-    // The live selector backfills supersession on older verdicts. A prompt
-    // read must leave the journal-backed goal untouched.
-    .map((verdict) => ({ ...verdict }));
-}
-
 /** The prompt and both dispatch sites use the same live disapproval. */
 export function isReworkRound(goal: Pick<Goal, "auditHistory" | "revision"> | undefined): boolean {
-  return liveDisapproval(currentAuditHistory(goal)) !== undefined;
+  return liveDisapproval(currentAuditReviewHistory(goal)) !== undefined;
 }
 
 export interface GoalAuditorResult {
@@ -203,7 +193,7 @@ export function buildGoalAuditorPrompt(
   // it, tell THIS run exactly which contract items went unreferenced — the
   // auditor quotes evidence for them explicitly and the loop converges
   // instead of repeating the same gap.
-  const history = currentAuditHistory(goal);
+  const history = currentAuditReviewHistory(goal);
   // Shield gaps belong to the latest judged result for this contract
   // revision. An older blocked approval must not reappear after a later clean
   // approval, disapproval, or contract revision.

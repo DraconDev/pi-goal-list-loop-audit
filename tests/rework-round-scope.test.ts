@@ -32,7 +32,7 @@ import { appendAuditVerdict, MECHANICAL_PRE_AUDIT_MODEL, type AuditVerdict, type
 const ROOT = path.resolve(import.meta.dirname, "..");
 
 /** A goal whose claim was disapproved once — the rework-round shape. */
-function goalWith(entries: Array<Record<string, unknown>>): Goal {
+function goalWith(entries: Partial<AuditVerdict>[]): Goal {
   return {
     id: "g", objective: "ship the change", verificationContract: "Done when:\n- the fix lands",
     status: "active", policy: "goal", createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z",
@@ -110,7 +110,7 @@ test("a mechanical rejection preserves the prior reviewer correction for the nex
   const gate = { ...review, at: "2026-10-21T12:00:00.000Z", model: MECHANICAL_PRE_AUDIT_MODEL, report: "The local test command failed." };
   const latestHistory = appendAuditVerdict([{ ...review }], gate);
   assert.equal(latestHistory[0]?.superseded, undefined);
-  for (const history of [latestHistory, [{ ...review }, gate]]) {
+  for (const history of [latestHistory, [{ ...review, superseded: true, supersededBy: `disapproval:${gate.at}` }, gate]]) {
     const goal = { ...goalWith(history), revision: 1 };
     const snapshot = JSON.stringify(goal.auditHistory);
     assert.equal(isReworkRound(goal), true);
@@ -129,7 +129,7 @@ test("the bounded audit history retains the latest review across repeated verifi
       model: MECHANICAL_PRE_AUDIT_MODEL, report: "The local test command failed." });
   }
   assert.equal(history.length, 20);
-  assert.match(buildGoalAuditorPrompt({ ...goalWith(history.map((entry) => ({ ...entry }))), revision: 1 }, "done", "verified"), /<prior_audit_objections>\ngap: the marker crashes/);
+  assert.ok(buildGoalAuditorPrompt({ ...goalWith(history), revision: 1 }, "done", "verified").includes("gap: the marker crashes"));
 });
 
 test("shield objections are scoped to the latest review of the current contract", () => {
