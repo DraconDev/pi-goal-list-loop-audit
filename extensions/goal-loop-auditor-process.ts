@@ -27,6 +27,7 @@ import {
   isUnresolvableAuditorModelRefError,
   isForbiddenModel,
   countTrailingComparableDisapprovals,
+  currentAuditReviewHistory,
   type Goal,
   type GoalRevisionToken,
   type PendingCompletion,
@@ -45,7 +46,7 @@ import {
 } from "./main-model-recovery.js";
 import { isAuditorAccountFailure } from "../scripts/auditor-provider-failure.mjs";
 import { ModelSelector, type ModelFallbackEvent } from "./model-selector.js";
-import { buildGoalAuditorPrompt } from "./goal-loop-auditor.js";
+import { buildGoalAuditorPrompt, isReworkRound } from "./goal-loop-auditor.js";
 import { checkRegressionShield, parseAuditorVerdict, type MechanicalGateReceipt } from "./goal-loop-shield.js";
 import { renameWithWindowsRetry } from "../scripts/goal-auditor-launch.mjs";
 import { resolveAuditorAllowedExtensions } from "./auditor-extensions.js";
@@ -177,6 +178,7 @@ export function normalizeAuditorInfrastructureResult(result: GoalAuditorResult):
   return {
     ...result,
     error,
+    infrastructureClass: auditorResultFailureClass({ error, infrastructureClass }),
     approved: false,
     disapproved: false,
     impossible: false,
@@ -557,18 +559,6 @@ export async function runAuditorFallbackWithPolicy(
   let fallbackDelayMs = 0;
   let pendingResult: GoalAuditorResult | undefined;
 
-  const failureClass = (result: GoalAuditorResult): AuditorInfrastructureClass => {
-    if (result.infrastructureClass && AUDITOR_INFRASTRUCTURE_CLASSES.has(result.infrastructureClass)) return result.infrastructureClass;
-    const error = result.error ?? "";
-    if (/^Auditor (?:exceeded|stalled)\b|\b(?:timed? ?out|timeout|inactivity)\b/i.test(error)) return "timeout";
-    if (/worker exited|produced no (?:output|verdict)|identity\/request-hash mismatch|invalid auditor|unsupported tool/i.test(error)) return "no-verdict";
-    if (/spawn|launch failed|transport|aborted/i.test(error)) return "transport";
-    // Checked before the generic fallback: an overflow would otherwise be
-    // labelled "provider" and become resumable, which is exactly the
-    // retry-budget burn this classification exists to prevent.
-    if (isContextExhaustionError(error)) return "context-exhausted";
-    return "provider";
-  };
   const markExhausted = (result: GoalAuditorResult, inferredClass?: AuditorInfrastructureClass): GoalAuditorResult => ({
     ...result,
     ...(result.infrastructureClass || !inferredClass ? {} : { infrastructureClass: inferredClass }),
@@ -604,7 +594,7 @@ export async function runAuditorFallbackWithPolicy(
     // composes the same helper while adding the forbidden/unregistered walk.
     if (nextUntriedModelRef(currentRef, refs, attempted) === undefined) {
       const last = pendingResult ?? noCandidateResult();
-      return { result: markExhausted(last, last.error ? failureClass(last) : undefined), retriedOnce, fallbackUsed, via: fallbackFrom?.via ?? sequence[0]!.via };
+      return { result: markExhausted(last, last.error ? auditorResultFailureClass(last) : undefined), retriedOnce, fallbackUsed, via: fallbackFrom?.via ?? sequence[0]!.via };
     }
 
     // Prefer the persisted candidate once. If it was removed, forbidden, or
@@ -616,7 +606,7 @@ export async function runAuditorFallbackWithPolicy(
     for (const visited of selector.lastVisitedRefs) addAttempted(visited);
     if (!("model" in selected) || typeof selected.ref !== "string") {
       const result = pendingResult ?? noCandidateResult();
-      return { result: markExhausted(result, result.error ? failureClass(result) : undefined), retriedOnce, fallbackUsed, via: fallbackFrom?.via ?? sequence[0]!.via };
+      return { result: markExhausted(result, result.error ? auditorResultFailureClass(result) : undefined), retriedOnce, fallbackUsed, via: fallbackFrom?.via ?? sequence[0]!.via };
     }
     const selectedRef = selected.ref;
     const candidate = byRef.get(selectedRef.toLowerCase());
@@ -708,8 +698,9 @@ export async function runAuditorFallbackWithPolicy(
     // decides whether a SAME-REF retry is worth attempting, and the "provider"
     // bucket is the default for unrecognized text — an ambiguous worker death
     // must still get its one same-ref retry before the chain advances.
-    if (isUnresolvableAuditorModelRefError(first.error) || (failureClass(first) === "provider" && (hasPositiveProviderEvidence(first.error) || isAuditorAccountFailure(first.error)))) {
-      if (isBackendSideFailure(failureClass(first), failure.kind, first.error)) skipSameProviderRungs(selectedRef);
+    const firstClass = auditorResultFailureClass(first);
+    if (isUnresolvableAuditorModelRefError(first.error) || (firstClass === "provider" && (hasPositiveProviderEvidence(first.error) || isAuditorAccountFailure(first.error)))) {
+      if (isBackendSideFailure(firstClass, failure.kind, first.error)) skipSameProviderRungs(selectedRef);
       currentRef = selectedRef;
       const nextRef = nextUntriedModelRef(currentRef, refs, attempted);
       failureAttempt += 1;
@@ -718,14 +709,14 @@ export async function runAuditorFallbackWithPolicy(
         candidateRefs: candidateRefs.slice(),
         attemptedRefs: attempted.slice(),
         ...(nextRef ? { nextCandidateRef: nextRef } : {}),
-        failureClass: failureClass(first),
+        failureClass: firstClass,
         delayMs: 0,
       };
       if (!callbackAccepted(opts.onCandidateExhausted?.(candidate, first.error, exhaustedInfo))) {
         return { result: refusalResult(candidate, first), retriedOnce, fallbackUsed, via: candidate.via };
       }
       if (nextRef === undefined) {
-        return { result: markExhausted(first, failureClass(first)), retriedOnce, fallbackUsed, via: candidate.via };
+        return { result: markExhausted(first, firstClass), retriedOnce, fallbackUsed, via: candidate.via };
       }
       if (!isLive()) return { result: first, retriedOnce, fallbackUsed, via: candidate.via };
       fallbackFrom = candidate;
@@ -740,7 +731,7 @@ export async function runAuditorFallbackWithPolicy(
       const retryInfo: AuditorFallbackAttemptInfo = {
         ...firstInfo,
         failureCount: 1,
-        failureClass: failureClass(first),
+        failureClass: firstClass,
       };
       if (!callbackAccepted(opts.onRetry?.(candidate, first.error, retryDelayMs, retryInfo))) {
         return { result: refusalResult(candidate, first), retriedOnce, fallbackUsed, via: candidate.via };
@@ -800,7 +791,7 @@ export async function runAuditorFallbackWithPolicy(
 
     // A restart resumed the already-authorized second attempt. Do not grant a
     // third call to the same candidate: advance through the chain now.
-    if (isBackendSideFailure(failureClass(first), failure.kind, first.error)) skipSameProviderRungs(selectedRef);
+    if (isBackendSideFailure(firstClass, failure.kind, first.error)) skipSameProviderRungs(selectedRef);
     currentRef = selectedRef;
     const nextRef = nextUntriedModelRef(currentRef, refs, attempted);
     failureAttempt += 1;
@@ -809,14 +800,14 @@ export async function runAuditorFallbackWithPolicy(
       candidateRefs: candidateRefs.slice(),
       attemptedRefs: attempted.slice(),
       ...(nextRef ? { nextCandidateRef: nextRef } : {}),
-      failureClass: failureClass(first),
+      failureClass: firstClass,
       delayMs: nextRef ? mainModelFailureDelayMs(failure, failureAttempt, opts.retryBaseMinutes ?? 15) : 0,
     };
     if (!callbackAccepted(opts.onCandidateExhausted?.(candidate, first.error, exhaustedInfo))) {
       return { result: refusalResult(candidate, first), retriedOnce, fallbackUsed, via: candidate.via };
     }
     if (nextRef === undefined) {
-      return { result: markExhausted(first, failureClass(first)), retriedOnce, fallbackUsed, via: candidate.via };
+      return { result: markExhausted(first, firstClass), retriedOnce, fallbackUsed, via: candidate.via };
     }
     if (!isLive()) return { result: first, retriedOnce, fallbackUsed, via: candidate.via };
     fallbackDelayMs = exhaustedInfo.delayMs;

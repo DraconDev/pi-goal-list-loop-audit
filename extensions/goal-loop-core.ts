@@ -2026,14 +2026,17 @@ function isIndependentAuditVerdict(verdict: AuditVerdict): boolean {
 
 /** Older writers let a failed gate supersede an independent review. Repair
  * only references to a gate still identifiable in the saved history. */
-function restoreGateSupersededReviews(history: AuditVerdict[]): void {
+function restoreGateSupersededReviews(history: AuditVerdict[]): boolean {
   const gateRefs = new Set(history.filter((verdict) => verdict.disapproved && !verdict.error
     && isMechanicalPreAuditVerdict(verdict)).map((verdict) => `disapproval:${verdict.at}`));
+  let repaired = false;
   for (const verdict of history) {
     if (!isIndependentAuditVerdict(verdict) || !verdict.supersededBy || !gateRefs.has(verdict.supersededBy)) continue;
     delete verdict.superseded;
     delete verdict.supersededBy;
+    repaired = true;
   }
+  return repaired;
 }
 
 /** Review history for a detached audit of the current contract. Copy entries
@@ -2183,12 +2186,11 @@ export function markSupersededObjections(history: AuditVerdict[], byRef: string,
 /** v0.38.21: the single shared push path for completion-audit verdicts
  * (detached and manual-verify sites both call this — the two
  * hand-rolled push blocks drifted apart before). Scope transitions:
- * a new disapproval supersedes older live rounds (their objections are
- * settled context); a clean approval (`approved`, no error — shield
- * state irrelevant, the claim passed audit) clears the pin. Errors and
- * impossibles never touch the flags. Caps the history at 20, as before. */
+ * An independent result can retire older disapprovals. A failed gate can
+ * retire an earlier gate. Keep the most recent independent review within
+ * the 20-entry history so interruptions cannot evict its corrections. */
 export function appendAuditVerdict(history: AuditVerdict[], entry: AuditVerdict): AuditVerdict[] {
-  restoreGateSupersededReviews(history);
+  if (restoreGateSupersededReviews(history)) backfillSupersededObjections(history);
   if (entry.disapproved && !entry.error) {
     markSupersededObjections(history, `disapproval:${entry.at}`, isMechanicalPreAuditVerdict(entry));
   } else if (entry.approved && !entry.error) {
