@@ -73,7 +73,7 @@ export function buildChallengePrompt(originalPrompt, round1Output, reworkRound) 
     round1Output,
     "",
     ...(reworkRound ? [
-      "REWORK ROUND — this claim was disapproved before, and the open objections are listed in the original brief above.",
+      "REWORK ROUND — use the prior objections documented in the original brief above.",
       "- Your primary target is the OPEN OBJECTIONS: try to prove that the prior objections are NOT actually closed.",
       "- Do NOT re-verify the whole change from scratch, and do NOT re-run the project's full verification suite, its whole test run, or its end-to-end harness. The first pass established that part already.",
       "- Check the open objections with the narrowest command that produces evidence for them.",

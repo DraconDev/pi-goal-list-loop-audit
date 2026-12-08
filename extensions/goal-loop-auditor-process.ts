@@ -743,7 +743,7 @@ export async function runAuditorFallbackWithPolicy(
         ...firstInfo,
         attempt: 2,
         failureCount: 1,
-        failureClass: failureClass(first),
+        failureClass: firstClass,
       };
       if (!callbackAccepted(opts.onAttempt?.(candidate, secondInfo))) {
         return { result: refusalResult(candidate, first), retriedOnce, fallbackUsed, via: candidate.via };
@@ -758,7 +758,8 @@ export async function runAuditorFallbackWithPolicy(
       if (!isRetriableInfraError(second.error) || !isMainModelFallbackFailure(failure)) {
         return { result: second, retriedOnce, fallbackUsed, via: candidate.via };
       }
-      if (isBackendSideFailure(failureClass(second), failure.kind, second.error)) skipSameProviderRungs(selectedRef);
+      const secondClass = auditorResultFailureClass(second);
+      if (isBackendSideFailure(secondClass, failure.kind, second.error)) skipSameProviderRungs(selectedRef);
       currentRef = selectedRef;
       const nextRef = nextUntriedModelRef(currentRef, refs, attempted);
       failureAttempt += 1;
@@ -772,14 +773,14 @@ export async function runAuditorFallbackWithPolicy(
         candidateRefs: candidateRefs.slice(),
         attemptedRefs: attempted.slice(),
         ...(nextRef ? { nextCandidateRef: nextRef } : {}),
-        failureClass: failureClass(second),
+        failureClass: secondClass,
         delayMs: nextRef ? fallbackDelayMs : 0,
       };
       if (!callbackAccepted(opts.onCandidateExhausted?.(candidate, second.error, exhaustedInfo))) {
         return { result: refusalResult(candidate, second), retriedOnce, fallbackUsed, via: candidate.via };
       }
       if (nextRef === undefined) {
-        return { result: markExhausted(second, failureClass(second)), retriedOnce, fallbackUsed, via: candidate.via };
+        return { result: markExhausted(second, secondClass), retriedOnce, fallbackUsed, via: candidate.via };
       }
       if (!isLive()) return { result: second, retriedOnce, fallbackUsed, via: candidate.via };
       await abortableSleep(fallbackDelayMs);
@@ -827,20 +828,24 @@ export function auditorCandidateRefs(candidates: AuditorFallbackCandidate[]): st
   ), MAX_AUDITOR_CANDIDATE_REFS);
 }
 
-/** Classify the final failure without trusting provider prose when the worker
- * already supplied a concrete transport class. `fallbackExhausted` is kept
- * separate so callers can distinguish a provider timeout from an exhausted
- * candidate chain. */
-export function auditorResultFailureClass(result: GoalAuditorResult): AuditorRecoveryFailureClass {
+/** Classify at ingress and preserve the typed result through fallback and
+ * recovery. An unclassified failed worker result lacks a verdict. Older
+ * plain provider errors from other callers keep the provider default. */
+export function auditorResultFailureClass(
+  result: Pick<GoalAuditorResult, "infrastructureClass" | "error">,
+  unknownClass: "provider" | "no-verdict" = "provider",
+): AuditorRecoveryFailureClass {
   if (result.infrastructureClass && AUDITOR_INFRASTRUCTURE_CLASSES.has(result.infrastructureClass)) return result.infrastructureClass;
-  const error = result.error ?? "";
-  if (/^Auditor (?:exceeded|stalled)\b|\b(?:timed? ?out|timeout|inactivity)\b/i.test(error)) return "timeout";
+  const error = typeof result.error === "string" ? result.error : "";
+  if (/^Auditor (?:exceeded|stalled)\b/i.test(error)) return "timeout";
+  // A local exit can quote an HTTP status from stderr. Its transcript still
+  // lacks a completed round.
   if (/worker exited|produced no (?:output|verdict)|identity\/request-hash mismatch|invalid auditor|unsupported tool/i.test(error)) return "no-verdict";
-  if (/spawn|launch failed|transport|aborted/i.test(error)) return "transport";
-  // Must precede the generic "provider" fallback: "provider" is resumable, and
-  // resuming an already-overflowed transcript reproduces the same wall.
   if (isContextExhaustionError(error)) return "context-exhausted";
-  return "provider";
+  if (isAuditorAccountFailure(error) || /\b(?:401|403|408|409|429|5\d\d)\b/.test(error)) return "provider";
+  if (/\b(?:timed? ?out|timeout|inactivity)\b/i.test(error)) return "timeout";
+  if (/spawn|launch failed|transport|aborted/i.test(error)) return "transport";
+  return hasPositiveProviderEvidence(error) ? "provider" : unknownClass;
 }
 
 // The detached auditor intentionally exposes the full inspection/tooling
@@ -2210,29 +2215,13 @@ function infra(
 /** 2026-09-26 slow-audit hardening: the worker's own stall brakes
  * (inactivity, per-tool, process-group) publish an atomic result whose
  * headline starts with "Auditor stalled". Those failures are already
- * classified `timeout` by `failedResultClass`, but they arrived through the
+ * classified `timeout` on receipt, but they arrived through the
  * RESULT path, so no parent watchdog ever fired and the attempt produced no
  * `auditor_stalled` evidence. The worker and the parent share one silence
  * window, so this is the common shape of a silent-past-bound failure — not a
  * rare one. Exported so the classification is pinnable on its own. */
 export function isWorkerStallError(error: string | undefined): boolean {
   return /^Auditor stalled\b/i.test(error ?? "");
-}
-
-function failedResultClass(error: string | undefined): AuditorInfrastructureClass {
-  if (/^Auditor (?:exceeded|stalled)\b/i.test(error ?? "")) return "timeout";
-  // A worker-owned exit remains local even when stderr includes a provider
-  // status. The worker never produced a verdict, so retrying its transcript
-  // on the provider lane would misclassify a local failure.
-  if (/worker exited|produced no (?:output|verdict)|identity\/request-hash mismatch|invalid auditor|unsupported tool/i.test(error ?? "")) return "no-verdict";
-  if (isContextExhaustionError(error)) return "context-exhausted";
-  if (/(?:spawn|launch failed|transport|aborted)/i.test(error ?? "")) return "transport";
-  // A worker may emit only the provider's diagnostic, such as
-  // server_is_overloaded, with no HTTP status. Use the same outage evidence
-  // here as the candidate fallback and keep local verdict failures separate.
-  return isAuditorAccountFailure(error) || hasPositiveProviderEvidence(error) || /(?:^|\b)(?:HTTP\s*)?(?:401|403|408|409|429|5\d\d)\b/i.test(error ?? "")
-    ? "provider"
-    : "no-verdict";
 }
 
 /** v0.34.59: stamp the captured focus revision onto a successful verdict
@@ -2268,7 +2257,7 @@ export function validateCompletedAuditorResult(args: {
   const challenge = typeof result.challenge === "string" && result.challenge ? result.challenge.slice(0, 140) : undefined;
   if (!result.ok) {
     const error = result.error || "detached auditor failed";
-    const failureClass = failedResultClass(error);
+    const failureClass = auditorResultFailureClass({ error }, "no-verdict");
     // 2026-09-26 slow-audit hardening: the worker and the parent share
     // one silence window, so the WORKER's own brake can win the race
     // and publish an atomic "Auditor stalled" result instead of leaving
@@ -2518,11 +2507,6 @@ async function runDetachedGoalCompletionAuditorInner(args: {
    * only by the public wrapper (stamped onto the result); the worker
    * never sees it — a spot-check IS a full audit. */
   spotCheck?: boolean;
-  /** v0.39.43: this dispatch is a REWORK round — the claim was disapproved
-   * before. The round re-checks the open objections instead of re-verifying
-   * the whole change, and the falsification pass is scoped to those
-   * objections too. Part of the request hash (present only when true). */
-  reworkRound?: boolean;
   /** v0.39.70: GLLA-run gate receipts, already checked fresh for the current
    * working tree by the caller. Rendered into the brief (so they are part of
    * the request hash through the prompt) and accepted by the regression
@@ -2694,9 +2678,10 @@ async function runDetachedGoalCompletionAuditorInner(args: {
     const dispatchModelProvider = typeof args.model === "string" ? args.model.split("/", 1)[0] : args.model?.provider;
     const dispatchEnv = detachedAuditorEnv(process.env, runtime.env ?? {}, dispatchModelProvider);
     if (runtime.piBinary) dispatchEnv.GLLA_PI_BINARY = runtime.piBinary;
-    // v0.38.103: how many comparable rounds this goal has already been
-    // reworked through. Gates the falsification round below.
-    const reworkStreak = countTrailingComparableDisapprovals(args.goal.auditHistory ?? []);
+    // Use the current review history for the prompt and challenge policy.
+    // A contract revision starts a new falsification streak.
+    const reworkRound = isReworkRound(args.goal);
+    const reworkStreak = reworkRound ? countTrailingComparableDisapprovals(currentAuditReviewHistory(args.goal)) : 0;
     // v0.38.104: the falsification pass is skipped for two DIFFERENT reasons
     // (light tier, or a full-tier dispatch whose rework streak is past the
     // challenge limit). Name the one that applies so the worker records the
@@ -2720,11 +2705,8 @@ async function runDetachedGoalCompletionAuditorInner(args: {
       recoveryIdentity: completionAuditRecoveryIdentity(args.goal),
       ...(args.auditTier ? { auditTier: args.auditTier } : {}),
       ...(args.spotCheck ? { spotCheck: true } : {}),
-      // v0.39.43: a rework round re-checks the OPEN OBJECTIONS; it must not
-      // re-verify the whole change (nor pay for a second broad falsification
-      // pass over it). The flag is what lets the worker scope the challenge
-      // round; it is present only on rework dispatches.
-      ...(args.reworkRound ? { reworkRound: true } : {}),
+      // The worker scopes the challenge to the same open objections.
+      ...(reworkRound ? { reworkRound: true } : {}),
       // v0.36.0: only present when non-empty so historical requests hash
       // byte-identically to pre-feature workers.
       ...(allowedExtensions.length ? { allowedExtensions } : {}),

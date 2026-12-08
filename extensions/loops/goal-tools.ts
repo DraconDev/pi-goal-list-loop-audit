@@ -2,7 +2,6 @@ import { classifyInterruption, type InterruptionReason } from "../interruption-p
 import { assessDraftReadiness, draftReadinessMessage } from "../draft-readiness.js";
 import { effectiveToolTimeoutMs, MAX_AUDITOR_TOOL_TIMEOUT_MS } from "../goal-loop-auditor-process.js";
 import { gateReceiptsDigest, observedReceiptsCoveringContract, receiptAwareToolTimeoutMs, sanitizeGateReceipts, workingTreeFingerprint, type MechanicalGateReceipt } from "../gate-receipts.js";
-import { isReworkRound } from "../goal-loop-auditor.js";
 import { deliverTerminalSummary } from "../terminal-summary-delivery.js";
 import { archiveCurrentGoal, refuseUnfinishedCompletion } from "./goal-orchestrator.js";
 /**
@@ -1343,11 +1342,6 @@ function registerAgentTools(pi: any): void {
           auditTier: tierDecision.tier,
           strictChallenge: settings.auditorStrictChallenge,
           ...(tierDecision.spotCheck ? { spotCheck: true } : {}),
-          // v0.39.43: a rework round re-checks the OPEN OBJECTIONS instead of
-          // re-verifying the whole change; the flag scopes the falsification
-          // pass too. One shared predicate, so the two parallel branches
-          // cannot disagree about it.
-          ...(isReworkRound(auditGoal) ? { reworkRound: true } : {}),
           ...(gateReceipts ? { gateReceipts } : {}),
           model: candidate.model,
           // Unset follows the parent session dial, matching the Auditor
