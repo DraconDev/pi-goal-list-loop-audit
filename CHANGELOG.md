@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.41.3 — systematic completion-audit rework and recovery (2026-12-08)
+
+- Detached rework audits now receive the latest live reviewer corrections for the current contract revision. Failed mechanical gates preserve those corrections through repeated interruptions, shield gaps expire with the review that raised them, and the falsification pass follows the same revision-scoped history.
+- Auditor result validation, model fallback, and durable recovery share typed handling for provider, transport, timeout, context-exhaustion, and missing-verdict failures. Provider diagnostics retry through the provider lane, while local worker failures and context overflow restart safely.
+- Regression coverage and the packed release smoke test verify the rework packet, bounded history, provider classification, transcript resume decisions, and published artifact.
+
 ## 0.41.2 — trustworthy verification receipts and release hygiene (2026-12-02)
 
 - Completion cards keep short objectives intact across sentences and lines, preserve literal identifiers, and mark longer excerpts with an ellipsis. Collapsed reports show up to four primary findings in flat summaries and keep the saved-record reference visible.

@@ -34,7 +34,8 @@
 ## Versions and shipped content
 
 [CHANGELOG.md](../CHANGELOG.md) records the full release history from
-v0.1.0-alpha.1 (2026-07-19) through v0.41.2 (2026-12-02), including an audit
+v0.1.0-alpha.1 (2026-07-19) through v0.41.3 (2026-12-08), including systematic
+completion-audit rework packets and typed provider recovery. The history covers an audit
 lane that waits for the provider's quoted reset (even a weekly one) instead of
 re-arming a five-minute timer, uses a configured fallback model instead of
 re-walking the failed one, and stops to ask after six hours without a verdict
