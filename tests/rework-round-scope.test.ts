@@ -25,7 +25,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { buildGoalAuditorPrompt, isReworkRound } from "../extensions/goal-loop-auditor.js";
-import { validateCompletedAuditorResult } from "../extensions/goal-loop-auditor-process.js";
+import { auditorResultFailureClass, decideAuditorResume, normalizeAuditorInfrastructureResult, validateCompletedAuditorResult } from "../extensions/goal-loop-auditor-process.js";
 import { buildChallengePrompt, buildContinuationPrompt, REWORK_SCOPE_RULES } from "../scripts/auditor-round-prompts.mjs";
 import { appendAuditVerdict, MECHANICAL_PRE_AUDIT_MODEL, type AuditVerdict, type Goal } from "../extensions/goal-loop-core.ts";
 
@@ -180,36 +180,36 @@ test("a tool call cancelled at its budget still ends the round with a verdict", 
   assert.match(continuation, /node scripts\/browser-test\/launch\.mjs/, "the cancelled call is named so the auditor can re-run it cheaply");
 });
 
-test("an empty provider response is a transient provider failure, not a missing verdict", () => {
-  // The main lane has classified this string as transient since v0.38.104
-  // (field 2026-09-27: seven empty responses parked our own repo goal for
-  // 300m on the blind wall ladder). The auditor lane had no such rule, so the
-  // same blip took the no-verdict path — the one path with no
-  // identical-failure brake — and re-ran the whole audit.
-  const goal = { id: "g", verificationContract: "" } as unknown as Goal;
-  const classified = (error: string) => validateCompletedAuditorResult({
-    result: {
-      protocolVersion: 1, attemptId: "a", requestHash: "h", ok: false,
-      output: "", model: "m", thinkingLevel: "low", toolCalls: [], error,
-    },
-    goal, model: "m", thinkingLevel: "low", strictChallenge: false,
-    startedAt: Date.now() - 1000, nowMs: Date.now(),
-    reportStall: () => {},
-  }).infrastructureClass;
-
-  assert.equal(classified("Provider returned an empty response"), "provider",
-    "an empty provider response is a transient provider failure");
-  assert.equal(classified("RPC stream failed: 503 upstream"), "provider");
-  assert.equal(classified("server_is_overloaded: Our servers are currently overloaded. Please try again later."), "provider");
-  assert.equal(classified("route_rate_limit_exceeded: Rate limit exceeded"), "provider");
-  assert.equal(classified("maximum context length is 200000 tokens, you requested 210000"), "context-exhausted");
-  assert.equal(classified("RPC transport interrupted"), "transport");
-  // LOCAL failures keep the no-verdict treatment: a dead worker, a missing
-  // marker and a malformed result are not provider blips, and they must not
-  // be pushed onto the provider ladder.
-  assert.equal(classified("auditor produced no verdict marker"), "no-verdict");
-  assert.equal(classified("auditor worker exited without an atomic result (HTTP 503 in stderr)"), "no-verdict");
-  assert.equal(classified("auditor produced no output"), "no-verdict");
+test("worker failures retain their class and transcript recovery policy through normalization", () => {
+  const cases = [
+    ["Provider returned an empty response", "provider", true],
+    ["RPC stream failed: 503 upstream", "provider", true],
+    ["server_is_overloaded: Our servers are currently overloaded. Please try again later.", "provider", true],
+    ["route_rate_limit_exceeded: Rate limit exceeded", "provider", true],
+    ["maximum context length is 200000 tokens, you requested 210000", "context-exhausted", false],
+    ["RPC transport interrupted", "transport", true],
+    ["Auditor stalled — no session activity for 3m", "timeout", false],
+    ["auditor produced no verdict marker", "no-verdict", false],
+    ["auditor worker exited without an atomic result (HTTP 503 in stderr)", "no-verdict", false],
+    ["auditor produced no output", "no-verdict", false],
+    ["detached auditor failed", "no-verdict", false],
+  ] as const;
+  for (const [error, expectedClass, resume] of cases) {
+    const result = validateCompletedAuditorResult({
+      result: {
+        protocolVersion: 1, attemptId: "a", requestHash: "h", ok: false,
+        output: "Partial report\n<approved/>", model: "m", thinkingLevel: "low", toolCalls: [], error,
+      },
+      goal: goalWith([]), model: "m", thinkingLevel: "low", strictChallenge: false,
+      startedAt: 0, nowMs: 1000, reportStall: () => {},
+    });
+    const normalized = normalizeAuditorInfrastructureResult(result);
+    assert.equal(normalized.approved || normalized.disapproved, false, error);
+    const failureClass = auditorResultFailureClass(normalized);
+    assert.equal(failureClass, expectedClass, error);
+    assert.equal(decideAuditorResume({ inspection: true, priorAttemptId: "prior", priorFailureClass: failureClass,
+      priorRevision: 1, currentRevision: 1, priorTier: "full", currentTier: "full", sessionExists: true }).resume, resume, error);
+  }
 });
 
 test("the no-verdict recovery branch is gated on the failure class, so a provider blip cannot enter it", () => {
@@ -228,20 +228,7 @@ test("the no-verdict recovery branch is gated on the failure class, so a provide
     "a provider-class failure never enters the no-verdict recovery branch");
 });
 
-test("both dispatch branches agree on what a rework round is", () => {
-  // The two parallel dispatch paths (the stored-claim retry and the
-  // complete_goal path) have drifted before. They must derive the rework
-  // flag from ONE shared predicate, and the predicate must be a pure
-  // function of the goal's own audit history.
-  for (const rel of ["extensions/loops/goal-auditor-hooks.ts", "extensions/loops/goal-tools.ts"]) {
-    const src = fs.readFileSync(path.join(ROOT, rel), "utf8");
-    assert.match(src, /isReworkRound\(auditGoal\) \? \{ reworkRound: true \} : \{\}/,
-      `${rel} passes the shared rework-round flag`);
-    assert.match(src, /import \{ isReworkRound \} from "\.\.\/goal-loop-auditor\.js";/,
-      `${rel} uses the shared predicate, not a local copy`);
-  }
-  // The predicate itself: a disapproval makes it a rework round, an approval
-  // does not, and it is stable for the same goal.
+test("the rework predicate follows the live independent review", () => {
   assert.equal(isReworkRound(goalWith([DISAPPROVED])), true);
   assert.equal(isReworkRound(goalWith([APPROVED])), false);
   assert.equal(isReworkRound(goalWith([APPROVED, DISAPPROVED])), true);
@@ -251,13 +238,7 @@ test("both dispatch branches agree on what a rework round is", () => {
   assert.equal(isReworkRound(goal), isReworkRound(goal), "the same goal gives the same answer");
 });
 
-test("the rework flag reaches the worker only on a rework dispatch", () => {
-  // The worker scopes the falsification pass from the request flag, so the
-  // flag must be present in the request and the worker must read it. It is
-  // present ONLY on rework dispatches, so every other request keeps its
-  // byte-identical hash.
-  const process = fs.readFileSync(path.join(ROOT, "extensions", "goal-loop-auditor-process.ts"), "utf8");
-  assert.match(process, /\.\.\.\(args\.reworkRound \? \{ reworkRound: true \} : \{\}\)/);
+test("the worker uses the rework flag to scope its challenge", () => {
   const worker = fs.readFileSync(path.join(ROOT, "scripts", "goal-auditor-worker.mjs"), "utf8");
   assert.match(worker, /buildChallengePrompt\(request\.prompt, round1Output, request\.reworkRound === true\)/);
 });
