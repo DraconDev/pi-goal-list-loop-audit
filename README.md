@@ -386,4 +386,4 @@ and a live session are separate: update the package and reload existing sessions
 
 ## License
 
-GNU Affero General Public License v3.0-only; see [LICENSE](LICENSE).
+MIT License; see [LICENSE](LICENSE).
