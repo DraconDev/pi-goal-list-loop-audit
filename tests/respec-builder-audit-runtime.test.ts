@@ -11,6 +11,7 @@ import { __testOnlySetLastActivityAt, __testOnlySetLastRealActivityAt } from "..
 import { clearLoopTimer, scheduleLoopTick, __testOnlyLoopInfrastructureScheduler } from "../extensions/goal-loop.js";
 import { saveSettings } from "../extensions/goal-settings.js";
 import { cleanupDeadAuditJobs } from "../extensions/goal-loop-auditor-process.js";
+import { replayUndeliveredApprovalRenders } from "../extensions/approval-render-store.js";
 import { createRespecBuilder, adoptRespecRequirements, planRespecIncrement, claimRespecTask, beginRespecAudit } from "../extensions/respec-builder.js";
 import { state, replaceState, persistStateLine } from "../extensions/goal-state.js";
 import { readState } from "../extensions/goal-loop-core.js";
@@ -44,7 +45,7 @@ function fixture(env: Record<string, string> = {}) {
   const summaries: string[] = [], progress: string[] = [];
   const observations: NonNullable<ReturnType<typeof getRespecAuditLive>>[] = [];
   let wakes = 0, finishes = 0, owned = true, resolutions = 0;
-  registerRespecBuilderTools(pi.api, { context: () => owned ? ctx : null, persist: () => env.PERSIST_FAIL ? false : persistStateLine(cwd, state), wake: () => { wakes++; }, finished: () => { finishes++; }, resolveModel: () => { resolutions++; return env.FAIL_PRIMARY ? { model: "test/primary", fallbackModels: [{ model: "test/backup", via: "configured fallback" }] } : { model: "test/provider-model" }; }, wrapTool: tool => tool,
+  registerRespecBuilderTools(pi.api, { context: () => owned ? ctx : null, persist: () => env.PERSIST_FAIL || (env.FAIL_TERMINAL_COMMIT && state.loop?.builder?.phase === "complete") ? false : persistStateLine(cwd, state), wake: () => { wakes++; }, finished: () => { finishes++; }, resolveModel: () => { resolutions++; return env.FAIL_PRIMARY ? { model: "test/primary", fallbackModels: [{ model: "test/backup", via: "configured fallback" }] } : { model: "test/provider-model" }; }, wrapTool: tool => tool,
     completed: (_ctx, _id, summary) => { if (env.SUMMARY_FAIL) throw new Error("Receipt failed"); summaries.push(summary); return true; },
     refresh: () => { const value = state.loop?.builder && getRespecAuditLive(state.loop.builder, respecAuditLiveScope(cwd, startedAt)); if (value) { progress.push(value.phase); observations.push({ ...value }); } },
     auditSleep: async () => { if (env.FREEZE_RETRY) { replaceState({ ...state, supervisorPausedAt: Date.now() }); persistStateLine(cwd, state); } },
@@ -356,6 +357,33 @@ test("a failed builder journal commit restores the complete prior RAM state", as
     assert.equal(JSON.stringify(state), before);
     assert.equal(readState(f.cwd).loop!.builder!.phase, "auditing");
     assert.deepEqual(f.counts(), { wakes: 0, finishes: 0 });
+  } finally { replaceState(f.original); }
+});
+
+test("a project completion receipt cannot escape an uncommitted terminal state", async () => {
+  const env: Record<string, string> = { FAIL_TERMINAL_COMMIT: "1" };
+  const f = fixture(env);
+  try {
+    await runRespecBuilderAudit(f.ctx);
+    assert.equal(readState(f.cwd).loop!.builder!.phase, "auditing");
+    assert.equal(f.counts().finishes, 0);
+    const genericReceipts: string[] = [];
+    replayUndeliveredApprovalRenders(f.ctx, entry => { genericReceipts.push(entry.goalId); return true; });
+    replayRespecCompletionSummary(f.ctx);
+    assert.deepEqual(genericReceipts, [], "generic replay cannot announce a project before its terminal journal commit");
+    assert.deepEqual(f.summaries, []);
+
+    const jobs = path.join(f.cwd, ".pi-glla", "audit-jobs");
+    const approvedJobs = fs.readdirSync(jobs);
+    delete env.FAIL_TERMINAL_COMMIT;
+    fs.unlinkSync(f.file); // Recovery must consume the signed saved verdict.
+    replaceState(readState(f.cwd)); // Fresh projection after the failed commit.
+    await runRespecBuilderAudit(f.ctx);
+    assert.equal(readState(f.cwd).loop!.builder!.phase, "complete");
+    assert.deepEqual(fs.readdirSync(jobs), approvedJobs);
+    replayRespecCompletionSummary(f.ctx);
+    assert.equal(f.summaries.length, 1);
+    assert.equal(f.counts().finishes, 1);
   } finally { replaceState(f.original); }
 });
 
