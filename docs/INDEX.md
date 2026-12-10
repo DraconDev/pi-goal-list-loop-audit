@@ -34,9 +34,10 @@
 ## Versions and shipped content
 
 [CHANGELOG.md](../CHANGELOG.md) records the full release history from
-v0.1.0-alpha.1 (2026-07-19) through v0.41.4 (2026-12-10), including systematic
-completion-audit rework packets, typed provider recovery, and relicensing
-from AGPL-3.0-only to MIT. The history covers an audit
+v0.1.0-alpha.1 (2026-07-19) through the v0.41.5 notes (2026-12-10), including
+safer loop transitions and list recovery, clearer blocker cards, systematic
+completion-audit rework packets, typed provider recovery, and relicensing from
+AGPL-3.0-only to MIT. The history covers an audit
 lane that waits for the provider's quoted reset (even a weekly one) instead of
 re-arming a five-minute timer, uses a configured fallback model instead of
 re-walking the failed one, and stops to ask after six hours without a verdict

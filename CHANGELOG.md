@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.41.5 — safer recovery and clearer blocker cards (2026-12-10)
+
+- Failed saves no longer make a loop appear started, paused, stopped, or finished. A replacement cannot proceed after a failed stop.
+- A selected list item remains recoverable if the previous goal archives but the successor write fails, without leaving a second copy waiting in the queue.
+- Respec completion receipts wait for the matching verified result to be saved. Automatic respec turns now get the tools they need to work on requirements.
 - Manual blocker cards lead with the required action and show the resume command only as a follow-up. Long instructions are no longer cut to the provider diagnostic limit before being saved; the compact card can preview them without losing the full handoff.
 
 ## 0.41.4 — relicensed from AGPL-3.0-only to MIT (2026-12-10)
