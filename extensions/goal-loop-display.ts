@@ -1,5 +1,5 @@
 import { safeDiagnostic } from "./safe-diagnostic.js";
-import { humanCheckTime, humanTextPreview } from "./human-handoff.js";
+import { BLOCKED_ACTION_HEADING, MISSING_BLOCKED_ACTION, hasManualPausePrerequisite, humanCheckTime, humanTextPreview, isResumeOnlyAction } from "./human-handoff.js";
 import { auditReworkOverview } from "./audit-rework-handoff.js";
 import { respecAuditObservation, respecAuditStatus, respecBlockerHeadline, type RespecAuditLiveScope } from "./respec-builder-ui.js";
 /**
@@ -24,7 +24,7 @@ export { isMonitorGoal };
 import { HELD_ON_RESTORE, type LoopState } from "./goal-loop-forever.js";
 import { RESUMABLE_STOP } from "./goal-loop.js";
 import { respecCoverage } from "./respec-builder.js";
-import { providerErrorPresentation } from "./quota-retry.js";
+import { sanitizePauseProse } from "./quota-retry.js";
 import { formatCompletionAuditParkCause } from "./completion-audit-park.js";
 import { normalizeFindingLead } from "./finding-lead.js";
 import { auditorSurfaceSuppressed } from "./loops/goal-auditor-surface.js";
@@ -640,7 +640,7 @@ export function buildDurableDeferDecisionLines(input: DurableDeferRecommendation
 
 // ---- semantic colors (optional; tests call without a theme → plain strings) ----
 
-export type DisplayColor = "accent" | "success" | "warning" | "error" | "muted" | "dim";
+export type DisplayColor = "accent" | "success" | "warning" | "error" | "text" | "muted" | "dim";
 export interface DisplayTheme {
   fg(color: DisplayColor, text: string): string;
   bold?(text: string): string;
@@ -1447,6 +1447,10 @@ function goalTotalText(g: Goal, now: number): string {
  * pause-kind label ("recovery timer" for waits) instead. */
 export const PAUSED_RESUME_GRACE_MS = 90_000;
 
+function legacyManualPrerequisite(g: Goal, state: State): boolean {
+  return !hasLiveMainModelRecovery(state) && hasManualPausePrerequisite(g);
+}
+
 function pausedNextTransition(g: Goal, state: State, now: number): string {
   const resume = g.policy === "list" ? "/list resume" : "/goal resume";
   const retryAt = state.mainModelRecovery?.retryAt ? Date.parse(state.mainModelRecovery.retryAt) : Number.NaN;
@@ -1477,6 +1481,7 @@ function pausedNextTransition(g: Goal, state: State, now: number): string {
     }
     return `${resume} starts a fresh auditor`;
   }
+  if (legacyManualPrerequisite(g, state)) return "resolve the prerequisite (see card)";
   switch (pauseKind(g)) {
     case "decision": return `user decision → ${g.pauseOptions?.length ? "/goal decide" : resume}`;
     case "error": return `manual action → ${resume}`;
@@ -1687,14 +1692,8 @@ function projectDisplayStatus(state: State, audit: AuditDisplayProgress | null |
     nextAction: execution === 'unconfirmed' && phase === 'running' ? '/glla status to inspect unconfirmed audit execution' : auditorNextAction(phase) };
 }
 function uiSafeText(value: string, prose = false): string {
-  const safe = sanitizeDisplayText(value);
-  // Ordinary blockers are not provider diagnostics. Their permission/action
-  // clauses must survive the diagnostic helper's short display cap. Retain
-  // provider redaction and bound prose before wrapping it into widget rows.
-  if (prose && !providerErrorPresentation(safe).sensitive) {
-    return compactDisplayText(safe.length > 4000 ? `${safe.slice(0, 3999)}…` : safe);
-  }
-  return compactDisplayText(sanitizeProviderDisplayText(safe));
+  const safe = prose ? sanitizePauseProse(value) : sanitizeProviderDisplayText(sanitizeDisplayText(value));
+  return compactDisplayText(safe.length > 4000 ? `${safe.slice(0, 3999)}…` : safe);
 }
 function workflowLabel(status: UiStatus): string {
   if (status.checkAt) return 'scheduled wait';
@@ -1731,8 +1730,11 @@ export function buildUiStatusFooter(status: UiStatus, now: number, theme?: Displ
   // footer as dim segments — durable context, never tone claims.
   const queueSeg = status.queueDepth ? ` ${paint(theme, 'dim', `· ${status.queueDepth} queued`)}` : '';
   const recoverySeg = status.recoveryNote ? ` ${paint(theme, 'dim', `· ${uiSafeText(status.recoveryNote)}`)}` : '';
+  const actionLead = status.prerequisite === 'reason' ? status.blocker ?? status.nextAction : status.nextAction;
+  const nextAction = uiSafeText(status.prerequisite === 'action'
+    ? frameTweakSuggestion(actionLead) ?? actionLead : actionLead, !!status.prerequisite);
   const tail = status.actionability === 'user'
-    ? `${paint(theme, 'dim', '·')} ${paint(theme, tone, uiSafeText(status.nextAction))}`
+    ? `${paint(theme, 'dim', '·')} ${paint(theme, tone, nextAction)}`
     : `${paint(theme, 'dim', `· ${action}`)}`;
   const compaction = status.compaction;
   const compactionSeg = compaction?.tokens !== undefined && compaction.tokens >= compaction.threshold
@@ -1743,10 +1745,10 @@ export function buildUiStatusFooter(status: UiStatus, now: number, theme?: Displ
   // Required actions outrank secondary context when the full footer cannot
   // fit. Commands can follow prerequisite prose (e.g. repair storage, then
   // /glla status for details). Reserve the complete command first without
-  // treating inspection as satisfying the prerequisite. Wide layouts retain
-  // the verbatim action; command-first and commandless actions keep ordering.
-  const nextAction = uiSafeText(status.nextAction);
-  const command = nextAction.match(/\/(?:glla|goal|list|loop|review)(?:\s+[a-z][a-z-]*)?\b/i)?.[0];
+  // treating inspection as satisfying the prerequisite. A manual blocker
+  // is different: a slash command inside its instructions is not necessarily
+  // the first step (especially a trailing resume command).
+  const command = status.prerequisite ? undefined : nextAction.match(/\/(?:glla|goal|list|loop|review)(?:\s+[a-z][a-z-]*)?\b/i)?.[0];
   const actionText = /^run\s+\//i.test(nextAction) ? nextAction.replace(/^run\s+/i, '') : nextAction;
   const compactAction = command && !actionText.startsWith(command)
     ? `${command} · ${actionText}` : actionText;
@@ -1872,19 +1874,18 @@ export function buildUiStatusCard(state: State, status: UiStatus, now: number, t
   }
   // The rail is one visual unit, not a dump of independent labeled lines.
   // User prerequisites precede diagnostics; automatic-work actions close it.
-  // The required action rides dim like legacy pause actions (only hard
-  // errors shout); position — ahead of diagnostics — carries the emphasis.
-  // Prerequisites are prose, not single-line diagnostics: wrapping prevents
-  // the terminal from hiding the permission/alternative at the end. Detailed
-  // status offers a larger bounded view; the compact card links to it.
+  // Prerequisites are prose, not single-line diagnostics. Redact the full
+  // value before previewing or wrapping it. Detailed status offers a larger
+  // bounded view; the compact card links to it.
   const prose = (label: 'next' | 'why' | 'resume', value: string, color: DisplayColor): void => {
+    const safe = uiSafeText(value, true);
     const compactValue = compact && label === 'next'
-      ? humanTextPreview(value, Math.max(80, width * 2 - 24))
-      : compact && label === 'why'
-        ? humanTextPreview(value, width >= 200 ? Math.max(160, width * 2 - 24) : Math.max(80, width - 16))
-        : value;
-    const maxRows = compact ? (label === 'why' ? (width >= 200 ? 2 : 1) : 2) : 32;
-    wrap(`${label}: ${uiSafeText(compactValue, true)}`, Math.max(1, width - WIDGET_HORIZONTAL_MARGIN - 3), maxRows)
+      ? humanTextPreview(safe, Math.max(80, width * 2 - 24))
+      : compact && label === 'why' && status.prerequisite !== 'reason'
+        ? humanTextPreview(safe, width >= 200 ? Math.max(160, width * 2 - 24) : Math.max(80, width - 16))
+        : safe;
+    const maxRows = compact ? (label === 'why' && status.prerequisite !== 'reason' && width < 200 ? 1 : 2) : 32;
+    wrap(`${label}: ${compactValue}`, Math.max(1, width - WIDGET_HORIZONTAL_MARGIN - 3), maxRows)
       .forEach((line, index) => rows.push(row(index === 0 ? '├─ ' : '│  ', line, color, true)));
   };
   if (status.checkAt && !compact) rows.push(row('├─ ', `check: ${humanCheckTime(status.checkAt)}`, 'accent'));
@@ -1892,8 +1893,12 @@ export function buildUiStatusCard(state: State, status: UiStatus, now: number, t
     wrap(`wake: ${status.wakeOwner}`, Math.max(1, width - WIDGET_HORIZONTAL_MARGIN - 3), 3)
       .forEach((line, index) => rows.push(row(index === 0 ? '├─ ' : '│  ', line, 'dim', true)));
   }
-  if (status.actionability === 'user' || status.wakeOwner) prose('next', status.nextAction, 'dim');
-  if (status.blocker) prose('why', status.blocker, 'warning');
+  if (status.prerequisite === 'reason' && status.blocker) prose('why', status.blocker, 'warning');
+  if (status.actionability === 'user' || status.wakeOwner) {
+    const action = status.prerequisite === 'action' ? frameTweakSuggestion(status.nextAction) ?? status.nextAction : status.nextAction;
+    prose('next', action, status.prerequisite === 'action' ? 'warning' : 'dim');
+  }
+  if (status.blocker && status.prerequisite !== 'reason') prose('why', status.blocker, status.prerequisite === 'action' ? 'text' : 'warning');
   else if (compact && status.checkAt && g?.pauseReason) prose('why', g.pauseReason, 'dim');
   // Admission holds own the action rail; the saved claim still needs its
   // parked/no-verdict meaning without implying an auditor is running.
@@ -1909,7 +1914,7 @@ export function buildUiStatusCard(state: State, status: UiStatus, now: number, t
   // internal durable/defer taxonomy. Detailed status retains the judgment.
   if (status.resumeAction) {
     const resumeCmd = status.resumeAction.match(/\/(?:goal|list) resume\b/)?.[0];
-    const resumeText = compact && resumeCmd ? `${resumeCmd}; fix first` : status.resumeAction;
+    const resumeText = compact && resumeCmd ? `after that, ${resumeCmd}` : status.resumeAction;
     prose('resume', resumeText, 'dim');
   }
   if (status.workflowIssue) rows.push(row('├─ ', `workflow: ${status.workflowIssue}`, 'warning'));
@@ -2215,8 +2220,8 @@ function buildStatusTextBase(state: State, audit?: AuditDisplayProgress | null, 
       if (kind === "blocked") {
         // A pending timer means no action is needed — "action needed ·
         // auto-retry in Xs" contradicts itself on one chip. Name the
-        // timer alone; bare "action needed" stays for the truly manual
-        // case (no timer), where the card banner agrees: resume.
+        // timer alone; without a timer the next-action suffix distinguishes
+        // a saved prerequisite from a plain resume.
         const label = state.mainModelRecovery?.manualResumeRequired === true
           ? "⏸ manual recovery hold"
           : when
@@ -2594,7 +2599,9 @@ export function buildWidgetLines(state: State, audit?: AuditDisplayProgress | nu
       if (max === 1) lines = [lines[0]!];
       else {
         const priority = [0];
-        for (const label of ['next:', 'you:', 'why:', 'resume:', 'agent:', 'workflow:', 'retry:', 'fallback:', 'candidate:']) {
+        const reasonFirst = shared?.prerequisite === 'reason' || (!shared && state.goal?.status === 'paused'
+          && legacyManualPrerequisite(state.goal, state) && isResumeOnlyAction(state.goal.pauseSuggestedAction));
+        for (const label of [...(reasonFirst ? ['why:', 'next:', 'you:'] : ['next:', 'you:', 'why:']), 'resume:', 'agent:', 'workflow:', 'retry:', 'fallback:', 'candidate:']) {
           const at = lines.findIndex(line => sanitizeDisplayText(line).startsWith(`├─ ${label}`));
           if (at >= 0) priority.push(at);
         }
@@ -3353,6 +3360,23 @@ function goalLines(g: Goal, state: State, audit: AuditDisplayProgress | null | u
       lines.push(`└─ ${paint(theme, "warning", sanitizeProviderDisplayText(g.pauseSuggestedAction ?? `The claim is safe; ${isList ? "/list resume" : "/goal resume"} starts exactly one fresh auditor.`))}`);
       return closePausedWithHistory(lines, deferredHistory, theme);
     }
+    if (legacyManualPrerequisite(g, state)) {
+      const budget = budgetFor(width, 3, 60);
+      const action = sanitizePauseProse(g.pauseSuggestedAction ?? "");
+      const resumeOnly = isResumeOnlyAction(action);
+      const add = (text: string, color: DisplayColor, maxRows: number) => {
+        wrap(text, budget, maxRows).forEach((line, i) => lines.push(`${i ? "│ " : "├─"} ${paint(theme, color, line)}`));
+      };
+      lines.push(`├─ ${paint(theme, "warning", BLOCKED_ACTION_HEADING)}`);
+      const why = `why: ${sanitizePauseProse(g.pauseReason)}`;
+      if (resumeOnly) add(why, "warning", 2);
+      add(`next: ${resumeOnly ? MISSING_BLOCKED_ACTION : frameTweakSuggestion(action) ?? action}`, resumeOnly ? "dim" : "warning", 2);
+      if (!resumeOnly) add(why, "text", 2);
+      add(`resume: after that, ${isList ? "/list resume" : "/goal resume"}`, "dim", 2);
+      lines.push(`├─ ${paint(theme, "dim", pausedLifecycleLines(g, state, extras, now)[0])}`);
+      lines.push(`└─ ${paint(theme, "dim", "details: /glla status")}`);
+      return closePausedWithHistory(lines, deferredHistory, theme);
+    }
     const [lifecycle, transition] = pausedLifecycleLines(g, state, extras, now);
     lines.push(`├─ ${paint(theme, "dim", lifecycle)}`);
     lines.push(`│  ${paint(theme, "dim", transition)}`);
@@ -3400,10 +3424,8 @@ function goalLines(g: Goal, state: State, audit: AuditDisplayProgress | null | u
     } else if (kind === "blocked" && state.mainModelRecovery?.manualResumeRequired === true) {
       lines.push(`├─ ${paint(theme, "warning", "manual recovery hold — automatic probes stopped")}`);
     } else if (kind === "blocked") {
-      // The v0.28.22 comment above removed manual-resume wording, but this
-      // row kept saying "waiting for manual action" beside a `next:` line
-      // that says resume — naming no action while one exists. The action
-      // IS resume (the transition names the surface command); say so.
+      // Plain hold/retry: a separate prerequisite, when known, already
+      // owns the action-first card above.
       lines.push(`├─ ${paint(theme, "warning", "blocked — resume to continue")}`);
     // v0.38.64 (021655): standby is parked on a running background agent
     // — the card waits with it instead of inventing a manual action.

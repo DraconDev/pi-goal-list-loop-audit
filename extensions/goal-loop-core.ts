@@ -14,7 +14,7 @@ import * as path from "node:path";
 import { createHash } from "node:crypto";
 import { observeProgressState, observeProgressIteration, type ProgressReceipt } from "./progress-observer.js";
 import { execSync } from "node:child_process";
-import { isDeterministicProviderError, normalizeProviderErrorText, providerErrorFingerprint, providerErrorPresentation, quotaSignal, sanitizeProviderAuditReport, sanitizeProviderDisplayText, type QuotaSignal, type SubagentQuotaEvidence } from "./quota-retry.js";
+import { isDeterministicProviderError, normalizeProviderErrorText, providerErrorFingerprint, providerErrorPresentation, quotaSignal, sanitizePauseProse, sanitizeProviderAuditReport, sanitizeProviderDisplayText, type QuotaSignal, type SubagentQuotaEvidence } from "./quota-retry.js";
 import { MAX_AUDITOR_CANDIDATE_REFS, MAX_MAIN_MODEL_FALLBACKS, MAX_MAIN_MODEL_SAME_MODEL_RETRIES, normalizeBoundedModelRefs } from "./main-model-recovery.js";
 import { resolveGllaStateDir, stateRootPending, withStateRootSnapshot } from "./glla-state-root.js";
 import { normalizeFindingLead, clipSummaryValue } from "./finding-lead.js";
@@ -4277,8 +4277,8 @@ export function renderGoalMarkdown(goal: Goal): string {
   if (goal.activePath) lines.push(`**File**: \`${path.relative(path.dirname(goal.activePath), goal.activePath) || goal.activePath}\``);
   if (goal.archivedPath) lines.push(`**Archive**: \`${path.relative(path.dirname(goal.archivedPath), goal.archivedPath) || goal.archivedPath}\``);
   if (goal.stopReason) lines.push(`**Stop reason**: ${sanitizeProviderDisplayText(goal.stopReason)}`);
-  if (goal.pauseReason) lines.push(`**Pause reason**: ${sanitizeProviderDisplayText(goal.pauseReason)}`);
-  if (goal.pauseSuggestedAction) lines.push(`**Agent suggests**: ${sanitizeProviderDisplayText(goal.pauseSuggestedAction)}`);
+  if (goal.pauseReason) lines.push(`**Pause reason**: ${sanitizeDisplayText(sanitizePauseProse(goal.pauseReason))}`);
+  if (goal.pauseSuggestedAction) lines.push(`**Agent suggests**: ${sanitizeDisplayText(sanitizePauseProse(goal.pauseSuggestedAction))}`);
   if (goal.providerErrorDiagnostic) {
     lines.push("## Provider diagnostic (forensics)");
     lines.push("");
@@ -4402,6 +4402,12 @@ const TERMINAL_ESCAPE_SEQUENCES = /\u001B(?:\][^\u0007]*(?:\u0007|\u001B\\)|\[[0
 const DISPLAY_CONTROL_CHARS = /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g;
 export function sanitizeDisplayText(value: string): string {
   return value.replace(TERMINAL_ESCAPE_SEQUENCES, "").replace(DISPLAY_CONTROL_CHARS, " ");
+}
+
+/** Same control-character filtering, retaining only the authored line breaks. */
+export function sanitizeMultilineDisplayText(value: string): string {
+  return value.replace(TERMINAL_ESCAPE_SEQUENCES, "").replace(DISPLAY_CONTROL_CHARS,
+    char => char === "\n" ? "\n" : " ");
 }
 
 /** Inline display projection used by notifications and one-line status text. */

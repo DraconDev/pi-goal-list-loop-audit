@@ -8,7 +8,7 @@
 // old records/tests.
 
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { sanitizeDisplayText } from "./goal-loop-core.js";
+import { sanitizeDisplayText, sanitizeMultilineDisplayText } from "./goal-loop-core.js";
 import { isJsonContainerPrefix } from "./json-container-prefix.js";
 
 export type QuotaSignal = "rate-limit" | "plan-quota" | "billing";
@@ -182,20 +182,33 @@ export function providerErrorPresentation(error: string | undefined, surface: Pr
 export function sanitizeProviderDisplayText(value: string): string {
   const presentation = providerErrorPresentation(value, "recovery");
   if (!presentation.sensitive) return presentation.display;
+  return redactedProviderDisplayText(value);
+}
+
+/** Pause instructions are durable prose, not a one-line provider diagnostic.
+ * Redact before any display budget; never silently cut a real instruction or
+ * change spacing inside a command at the point where we save it. */
+export function sanitizePauseProse(value: string): string {
+  const safe = sanitizeMultilineDisplayText(value).trim();
+  return PROVIDER_SENSITIVE_MARKER.test(safe) ? redactedProviderDisplayText(safe) : safe;
+}
+
+function redactedProviderDisplayText(value: string): string {
+  const display = "provider error";
   if (/completion audit timed out/i.test(value)) return "completion audit timed out — no verifier verdict was produced";
-  if (/auditor retry/i.test(value)) return `auditor retry — ${presentation.display}`;
+  if (/auditor retry/i.test(value)) return `auditor retry — ${display}`;
   if (/main model recovery.*automatic probes stopped/i.test(value)) {
     const match = value.match(/^main model recovery — automatic probes stopped \(([^)]*)\)/i);
     const why = match?.[1]?.trim() ?? "provider recovery horizon reached";
-    const safeWhy = PROVIDER_SENSITIVE_MARKER.test(why) ? presentation.display : why;
-    return `main model recovery — automatic probes stopped (${safeWhy}) · ${presentation.display}`;
+    const safeWhy = PROVIDER_SENSITIVE_MARKER.test(why) ? display : why;
+    return `main model recovery — automatic probes stopped (${safeWhy}) · ${display}`;
   }
   if (/main model recovery/i.test(value)) {
     const safePrefix = value.match(/^main model recovery — [^(]*/i)?.[0]?.trim();
-    return safePrefix ? `${safePrefix} (${presentation.display})` : `main model recovery — ${presentation.display}`;
+    return safePrefix && !PROVIDER_SENSITIVE_MARKER.test(safePrefix) ? `${safePrefix} (${display})` : `main model recovery — ${display}`;
   }
-  if (/consecutive errors|output[ -]?token/i.test(value)) return `provider recovery — ${presentation.display}`;
-  return presentation.display;
+  if (/consecutive errors|output[ -]?token/i.test(value)) return `provider recovery — ${display}`;
+  return display;
 }
 
 /**

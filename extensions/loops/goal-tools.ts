@@ -316,7 +316,7 @@ import {
   pushCapped as pushRepetitionCapped,
 } from "../goal-loop-repetition.js";
 import { buildStatusText, buildWidgetLines, type AuditDisplayProgress } from "../goal-loop-display.js";
-import { selectQuotaWaitReroute } from "../quota-retry.js";
+import { sanitizePauseProse, selectQuotaWaitReroute } from "../quota-retry.js";
 import { buildChangeStat, buildFinalRepoStateLines, changeStatLine, buildTerminalApprovalRender, clipSummaryValue, compactCompletionSummary, compactTerminalCompletionSummary, completionSummaryChangedPaths, completionSummaryDensityNote, completionSummaryStructureGap } from "../completion-summary.js";
 import { persistApprovalRender, replayUndeliveredApprovalRenders } from "../approval-render-store.js";
 import { HUMAN_HANDOFF_GUIDANCE, humanCheckTime } from "../human-handoff.js";
@@ -2988,7 +2988,7 @@ function registerAgentTools(pi: any): void {
       }
       const pauseCopy = providerErrorPresentation(p.reason, "recovery");
       const safePauseReason = pauseCopy.sensitive ? pauseCopy.display : p.reason;
-      const safePauseAction = p.suggestedAction ? sanitizeProviderDisplayText(p.suggestedAction) : p.suggestedAction;
+      const safePauseAction = p.suggestedAction ? sanitizePauseProse(p.suggestedAction) : p.suggestedAction;
       // v0.38.63 (153404): agent-authored waits are bounded and
       // re-evaluated, never slept blind. A 4.5h "resume at 20:00" load
       // wait parks the objective for the whole evening with no re-check.
@@ -3402,7 +3402,8 @@ function registerAgentTools(pi: any): void {
           // the entire report in a second transcript notification.
           notifyExternal(ctx, `Waiting. ${reminder.presentation.next}`);
         } else {
-          notifyExternal(ctx, `${reminder.presentation.heading}: ${reminder.presentation.why}\n${reminder.presentation.next}`);
+          const { heading, why, next, actionFirst } = reminder.presentation;
+          notifyExternal(ctx, actionFirst ? `${heading}. ${next}\nWhy: ${why}` : `${heading}: ${why}\n${next}`);
         }
       }
       if (!droppedImpossible && !redirect) {

@@ -10,7 +10,7 @@ import { buildRichTerminalParts, composeRichTerminalLines } from '../extensions/
 const now = Date.parse('2026-10-10T12:00:00Z');
 const at = new Date(now - 600000).toISOString();
 const ansi = (code: number, text: string): string => `\x1b[38;5;${code}m${text}\x1b[0m`;
-const theme: DisplayTheme = { fg: (color, text) => ansi(({ accent: 147, success: 72, warning: 179, error: 168, dim: 244, muted: 245 })[color] ?? 252, text) };
+const theme: DisplayTheme = { fg: (color, text) => ansi(({ accent: 147, success: 72, warning: 179, error: 168, dim: 244, muted: 245, text: 252 })[color], text) };
 const mdTheme: MarkdownTheme = {
   heading: text => ansi(147, text), link: text => ansi(147, text), linkUrl: text => ansi(244, text), code: text => ansi(179, text),
   codeBlock: text => text, codeBlockBorder: text => ansi(244, text), quote: text => ansi(244, text), quoteBorder: text => ansi(244, text),

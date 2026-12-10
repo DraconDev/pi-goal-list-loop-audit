@@ -22,7 +22,8 @@ test('pause attribution is explicit and unknown legacy sources are never blamed 
     const context = { now };
     const status = projectUiStatus(state, context);
     assert.equal(status.pauseSource, source ?? 'unknown');
-    assert.match(status.resumeAction!, /After completing the required action, use \/goal resume to continue/);
+    if (source !== 'user') assert.match(status.resumeAction!, /After completing the required action, use \/goal resume to continue/);
+    else assert.equal(status.resumeAction, undefined);
     const card = buildWidgetLines(state, undefined, now, undefined, 120, { uiStatusContext: context })!.join('\n');
     const footer = buildStatusText(state, undefined, now, undefined, { uiStatusContext: context }, 200)!;
     assert.ok(card.includes(label), card);
@@ -77,7 +78,7 @@ test('narrow bounded manual cards retain prerequisite-first resume semantics and
   const state = fixture();
   const lines = buildWidgetLines(state, undefined, now, undefined, 40, { uiStatusContext: { now }, maxWidgetLines: 8 })!.map(sanitizeDisplayText);
   assert.ok(lines.length <= 8);
-  assert.match(lines.join('\n'), /resume: \/goal resume; fix first/);
+  assert.match(lines.join('\n'), /resume: after that, \/goal resume/);
   assert.match(lines.join('\n'), /\/glla status/);
   assert.ok(lines.some(line => line.startsWith('├─ why:') && line.endsWith('…')), lines.join('\n'));
 });

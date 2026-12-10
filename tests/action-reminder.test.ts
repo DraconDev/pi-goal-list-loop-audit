@@ -16,16 +16,16 @@ function render(reminder: ActionReminderCopy, expanded = false, width = 120): st
   return lines.join("\n");
 }
 
-for (const action of [undefined, "/list resume", "Run '/list resume'.", "`/glla resume`"]) {
+for (const action of [undefined, "/list resume", "Run '/list resume'.", "`/glla resume`", "Use /list resume to continue."]) {
   test(`legacy blocker does not pretend resume solves the requirement (${action})`, () => {
     const reminder = buildActionReminder({ kind: "blocked", reason: "Complete the $0 checkout and confirm the receipt.", action, resumeCommand: "/list resume" });
     for (const text of [reminder.content, render(reminder)]) {
       assert.match(text, /Complete the \$0 checkout and confirm the receipt/);
       assert.match(text, /Next: Complete the requirement/);
-      assert.match(text, /Then use \/list resume/);
+      assert.match(text, /After that, use \/list resume/);
       assert.match(text, /Resuming alone does not fix/);
       assert.doesNotMatch(text, /Next: (?:Run )?[`']?\/(?:list|glla) resume/);
-      assert.ok(text.indexOf("Why:") < text.indexOf("Then use"));
+      assert.ok(text.indexOf("Why:") < text.indexOf("Next:"));
     }
     assert.equal(reminder.details.reason, "Complete the $0 checkout and confirm the receipt.");
     assert.equal(reminder.details.safelyParked, true);
@@ -36,8 +36,9 @@ test("concrete action and conditional retry survive both reminder surfaces", () 
   const reminder = buildActionReminder({ kind: "blocked", reason: "Browser authorization is missing.", action: "Authorize browser access, then reply here.", resumeCommand: "/goal resume" });
   for (const text of [reminder.content, render(reminder)]) {
     assert.match(text, /Next: Authorize browser access, then reply here/);
-    assert.match(text, /Then use \/goal resume/);
-    assert.ok(text.indexOf("Next:") < text.indexOf("Then use"));
+    assert.match(text, /After that, use \/goal resume/);
+    assert.ok(text.indexOf("Next:") < text.indexOf("Why:"));
+    assert.ok(text.indexOf("Why:") < text.indexOf("After that"));
     assert.match(text, /Your work is saved/);
     assert.doesNotMatch(text, /Operation aborted/);
   }

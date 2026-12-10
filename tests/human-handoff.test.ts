@@ -4,7 +4,7 @@ import test from "node:test";
 import { compactHumanSummary, humanCheckTime, humanTextPreview, HUMAN_HANDOFF_GUIDANCE } from "../extensions/human-handoff.js";
 import { buildActionReminder, registerActionReminderRenderer } from "../extensions/action-reminder.js";
 import { buildTerminalApprovalRender, buildRichArchiveSection, buildRecordedFactsCompletionSummary } from "../extensions/completion-summary.js";
-import { buildUiStatusCard } from "../extensions/goal-loop-display.js";
+import { buildUiStatusCard, buildWidgetLines } from "../extensions/goal-loop-display.js";
 import { projectUiStatus } from "../extensions/ui-status.js";
 import activate, { __testOnlyResetProcessState } from "../extensions/loops/goal.js";
 import { MockPi, seedGoal, seedState, makeMockCtx, tmpCwd } from "./harness/mock-pi.js";
@@ -133,12 +133,66 @@ test("the actual pause tool sends one card and keeps the required action in exte
     await pi.runTool("pause_goal", { kind: "blocked", reason, suggestedAction: action,
       interruption: { reason: "missing-permission", evidence: "Browser control requires the user's explicit authorization." } }, ctx);
     assert.equal(pi.sent.filter(sent => sent.message.customType === "glla-action-reminder").length, 1);
-    assert.ok(notices.some(notice => notice.includes("Your help is needed") && notice.includes(action)), JSON.stringify(notices));
+    assert.ok(notices.some(notice => notice.includes("Blocked — action required") && notice.includes(action)), JSON.stringify(notices));
     // Existing provider/privacy sanitization may generalize the reason;
     // the actionable handoff must still survive on the external surface.
     assert.ok(!ctx.ui.notifies.some(notice => notice.message.includes(reason)), "no second full transcript notification");
     assert.equal(readState(cwd).goal?.pauseSuggestedAction, action);
     assert.equal(readState(cwd).goal?.status, "paused");
+  } finally {
+    await pi.fire("session_shutdown", { reason: "test-end" }, ctx);
+    __testOnlyResetProcessState();
+  }
+});
+
+test("a popup screenshot handoff survives pause persistence, transcript rendering and both status cards", async () => {
+  __testOnlyResetProcessState();
+  const cwd = tmpCwd();
+  seedState(cwd, { goal: seedGoal({ status: "active", autoContinue: false }) });
+  const pi = new MockPi(); activate(pi.api);
+  const ctx = makeMockCtx(cwd);
+  const reason = 'The region label was verified after the reload. The only missing evidence is a screenshot of the toolbar popup.';
+  // The important step was beyond the old 160-character provider display cap.
+  const action = 'On a product page in the existing browser window, click the extension toolbar icon to open the popup. Leave it open while you take a full-window screenshot, then attach it in this chat.';
+  try {
+    await pi.fire("session_start", { reason: "startup" }, ctx);
+    await pi.fire("agent_start", {}, ctx);
+    await pi.runTool("pause_goal", { kind: "blocked", reason, suggestedAction: action,
+      interruption: { reason: "missing-input", evidence: "The browser bridge only captures the page, not the toolbar popup." } }, ctx);
+    const saved = readState(cwd);
+    assert.equal(saved.goal?.status, "paused");
+    assert.equal(saved.goal?.pauseSuggestedAction, action, "presentation limits must not change the saved action");
+    const message = pi.sent.find(sent => sent.message.customType === "glla-action-reminder")!.message;
+    const renderer = pi.messageRenderers.get("glla-action-reminder")!;
+    const guidance = "attach it in this chat.";
+    const flatten = (text: string) => text.replace(/\s+/g, " ");
+    for (const width of [40, 80, 200]) {
+      const component = renderer(message, { outputPad: 1, expanded: false },
+        { fg: (_: string, s: string) => s, bg: (_: string, s: string) => s }) as { render(width: number): string[] };
+      const transcript = flatten(component.render(width).join("\n"));
+      assert.ok(transcript.includes(guidance), `${width}: ${transcript}`);
+      assert.ok(transcript.indexOf("Next:") < transcript.indexOf("Why:"), transcript);
+      assert.match(transcript, /After that, use \/goal resume/);
+    }
+    // A prior disapproval (as in the field report) selects the legacy
+    // paused card even in the production projection path.
+    assert.ok(saved.goal);
+    const now = Date.now();
+    const reviewed = { ...saved, goal: { ...saved.goal, auditHistory: [{ at: new Date(now).toISOString(),
+      approved: false, disapproved: true, model: 'fixture', report: 'Required fixes: capture the popup' }] } };
+    for (const state of [saved, reviewed]) {
+      const widget = buildWidgetLines(state, undefined, now, undefined, 200, { uiStatusContext: { now } })!.join("\n");
+      assert.match(widget, /next: On a product page/);
+      assert.match(widget, /attach it in this chat/);
+      assert.match(widget, /resume: after that, \/goal resume/);
+      assert.ok(widget.indexOf("next:") < widget.indexOf("why:"), widget);
+      assert.doesNotMatch(widget, /blocked — resume to continue|next: \/goal resume/);
+    }
+    for (const cmd of ["goal", "glla"]) {
+      await pi.command(cmd, "status", ctx);
+      const status = flatten(ctx.ui.notifies.at(-1)!.message.replace(/│  /g, ""));
+      assert.match(status, /attach it in this chat/);
+    }
   } finally {
     await pi.fire("session_shutdown", { reason: "test-end" }, ctx);
     __testOnlyResetProcessState();

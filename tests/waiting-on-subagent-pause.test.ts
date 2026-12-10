@@ -71,8 +71,8 @@ test("v0.38.90: standby reason caps at 2 wrapped rows like decisions/waits", () 
 
 test("021655: neighboring kinds keep their action rendering", () => {
   const blocked = buildWidgetLines(
-    stateOf(standbyGoal({ pauseKind: "blocked", pauseReason: "provider 429, manual retry" })), null, Date.now(), undefined, 100)!;
-  assert.ok(blocked.some((l) => l.includes("blocked — resume to continue")), "blocked names resume, not a phantom manual action");
+    stateOf(standbyGoal({ pauseKind: "blocked", pauseReason: "provider 429, manual retry", pauseSuggestedAction: "/list resume" })), null, Date.now(), undefined, 100)!;
+  assert.ok(blocked.some((l) => l.includes("blocked — resume to continue")), "a plain retry with no prerequisite names resume");
   const err = buildStatusText(
     stateOf(standbyGoal({ pauseKind: "error", pauseReason: "operation failed" })), null, Date.now(), undefined, undefined, 100)!;
   assert.match(err, /action needed/, "error still demands action");

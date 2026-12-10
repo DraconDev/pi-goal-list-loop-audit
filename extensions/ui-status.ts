@@ -1,6 +1,7 @@
 import type { State, MainModelRecoveryRuntime } from './goal-loop-core.js';
 import { unconfirmedCompactionStatus, type CompactionStatus } from './compaction-status.js';
-import { humanCheckTime } from './human-handoff.js';
+import { MISSING_BLOCKED_ACTION, hasManualPausePrerequisite, humanCheckTime, isResumeOnlyAction } from './human-handoff.js';
+import { sanitizePauseProse } from './quota-retry.js';
 
 /** Presentation only. Never use these states as dispatch permissions. */
 export type ExecutionHealth = 'idle' | 'complete' | 'cancelled' | 'running' | 'tool-wait'
@@ -53,6 +54,8 @@ export interface UiStatus {
   nextAction: string;
   pauseSource?: 'agent' | 'user' | 'system' | 'unknown';
   resumeAction?: string;
+  /** A prerequisite outranks resume. If no concrete action was saved, lead with the reason. */
+  prerequisite?: 'action' | 'reason';
   /** Durable queue depth, so the footer never drops waiting work (v0.35.61). */
   queueDepth?: number;
   /** Saved-recovery honesty note for unconfirmed retries (never an armed-timer claim). */
@@ -129,12 +132,16 @@ export function projectUiStatus(state: State, context: UiStatusContext): UiStatu
   const matches = evidence && context.generation !== undefined && evidence.generation === context.generation
     && evidence.ownerKey === ownerKey && validTime(evidence.observedAt, now)
     && now - evidence.observedAt <= UI_OBSERVATION_FRESH_MS;
+  const manualPause = goal?.status === 'paused' && hasManualPausePrerequisite(goal);
+  const savedAction = goal?.status === 'paused' ? sanitizePauseProse(goal.pauseSuggestedAction ?? '') : '';
+  const prerequisite = manualPause ? isResumeOnlyAction(savedAction) ? 'reason' : 'action' : undefined;
+  const requiredAction = prerequisite === 'reason' ? MISSING_BLOCKED_ACTION : savedAction;
   if (matches && evidence.session === 'closed') {
-    const prerequisite = goal?.status === 'paused' && goal.pauseKind !== 'wait' && goal.pauseKind !== 'standby';
-    return { ...finish('dormant', 'user', prerequisite
-      ? `Reopen project; ${goal.pauseSuggestedAction ?? (goal.pauseKind === 'decision' ? '/goal decide resolves the pending choice' : `${resume} only after resolving the saved prerequisite`)}`
+    const savedHold = goal?.status === 'paused' && goal.pauseKind !== 'wait' && goal.pauseKind !== 'standby';
+    return { ...finish('dormant', 'user', savedHold
+      ? `Reopen project; ${requiredAction || (goal.pauseKind === 'decision' ? '/goal decide resolves the pending choice' : `${resume} only after resolving the saved prerequisite`)}`
       : 'Reopen project; /glla status',
-    prerequisite && goal.pauseReason ? `Session observed closed; ${goal.pauseReason}` : 'Session observed closed'),
+    savedHold && goal.pauseReason ? `Session observed closed; ${goal.pauseReason}` : 'Session observed closed'),
     provenance: 'runtime' };
   }
   const recovery = state.mainModelRecovery;
@@ -155,10 +162,12 @@ export function projectUiStatus(state: State, context: UiStatusContext): UiStatu
     return finish('blocked', 'automatic', `${resume} when the archive lands (or runs the settlement driver again on the next wake)`, 'verdict applied · awaiting archive');
   }
   if (goal?.status === 'paused' && goal.pauseKind !== 'wait' && goal.pauseKind !== 'standby' && !legacyProviderPause) {
-    base.resumeAction = goal.pauseKind === 'decision'
-      ? `${mode === 'list' ? '/list decide' : '/goal decide'} resolves the pending choice`
-      : `After completing the required action, use ${resume} to continue`;
-    return finish('blocked', 'user', goal.pauseSuggestedAction ?? (goal.pauseKind === 'decision' ? `${mode === 'list' ? '/list decide' : '/goal decide'} to resolve the pending choice` : 'Complete the requirement described below, then report the result'), goal.pauseReason ?? 'Work paused');
+    base.prerequisite = prerequisite;
+    const decide = mode === 'list' ? '/list decide' : '/goal decide';
+    base.resumeAction = goal.pauseKind === 'decision' ? `${decide} resolves the pending choice`
+      : prerequisite || goal.pauseKind === 'error' ? `After completing the required action, use ${resume} to continue`
+      : undefined;
+    return finish('blocked', 'user', requiredAction || (goal.pauseKind === 'decision' ? `${decide} to resolve the pending choice` : `${resume} when ready`), goal.pauseReason ?? 'Work paused');
   }
   if (recoveryOwned && recovery?.manualResumeRequired) return finish('blocked', 'user', `${resume} after resolving the recovery prerequisite`, recovery.reason);
   if (loop && !loop.active && !providerWait && !loop.backgroundWait) return finish('blocked', 'user', `${resume} when ready`, loop.stopReason ?? 'Loop held');

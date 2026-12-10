@@ -28,6 +28,7 @@ import {
   providerErrorPresentation,
   sanitizeProviderAuditReport,
   sanitizeProviderDisplayText,
+  sanitizePauseProse,
   resetQuotaRetryNoticeDedup,
   selectQuotaWaitReroute,
   subagentQuotaEvidenceFrom,
@@ -80,6 +81,14 @@ test("non-sensitive provider text projects a bounded display while staying redac
   assert.equal(empty.display, "provider error", "empty input falls back to the generic copy");
   const multiline = providerErrorPresentation("line one\n\nline two", "recovery");
   assert.match(multiline.display, /^line one line two$/, "newlines collapse to one line");
+});
+
+test("pause prose keeps long instructions and literal spacing without losing provider redaction", () => {
+  const action = 'Use the handoff instructions. '.repeat(8) + '\nRun `verify --target "two  spaces"`, then report the result.';
+  assert.equal(sanitizePauseProse(action), action);
+  assert.equal(sanitizePauseProse(`\u001b[2J${action}`), action);
+  const appended = `${'Earlier context. '.repeat(300)}\nHTTP 429 request_id=PRIVATE api_key=SECRET`;
+  assert.equal(sanitizePauseProse(appended), 'provider error');
 });
 
 test("bare 403 provider payloads are sensitive diagnostics, not raw display copy", () => {

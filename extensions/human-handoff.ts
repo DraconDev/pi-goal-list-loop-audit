@@ -1,6 +1,25 @@
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import { clipSummaryValue } from "./finding-lead.js";
 import { CARD_SECTION, LEGACY_CARD_SECTIONS, cardSectionName } from "./card-sections.js";
+import type { Goal } from "./goal-loop-core.js";
+
+export const BLOCKED_ACTION_HEADING = "Blocked — action required";
+export const MISSING_BLOCKED_ACTION = "Complete the requirement described in the reason, then report the result.";
+
+/** Recognize resume boilerplate without trying to infer prerequisites from prose. */
+export function isResumeOnlyAction(action?: string): boolean {
+  return !action?.trim() || /^(?:(?:run|use)\s+)?[`'"]?\/(?:goal|list|loop|glla)\s+resume[`'"]?(?:\s+(?:to continue|when ready))?[.!]?$/i.test(action.trim());
+}
+
+/** Do not turn an operator's deliberate pause or a system retry into a request
+ * for input. Old records without an author need a concrete suggested action
+ * before we claim that there's a separate step to take. */
+export function hasManualPausePrerequisite(goal: Pick<Goal, "pauseKind" | "pauseSource" | "pauseResumeAt" | "pauseSuggestedAction">): boolean {
+  if (goal.pauseSource === "user" || Number.isFinite(Date.parse(goal.pauseResumeAt ?? ""))) return false;
+  return goal.pauseSource === "agent"
+    ? goal.pauseKind === "blocked" || goal.pauseKind === undefined
+    : goal.pauseKind === "blocked" && !isResumeOnlyAction(goal.pauseSuggestedAction);
+}
 
 /** Authoring contract, shared by goal/list completion and pause tools. The
  * display can preview a legacy report, but cannot invent its missing action.

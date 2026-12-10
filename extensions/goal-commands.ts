@@ -56,6 +56,7 @@ import {
 import type { AuditDisplayProgress } from "./goal-loop-display.js";
 import { buildUiStatusCard } from './goal-loop-display.js';
 import { projectUiStatus } from './ui-status.js';
+import { sanitizePauseProse } from './quota-retry.js';
 import { currentUiStatusContext } from './loops/goal-ui.js';
 import { auditorVerdictTally, fmtElapsed, formatVerdictTallySegment, buildWorkLifecycleSummary } from "./goal-loop-display.js";
 import { goalWorkView, loopWorkView } from "./work-lifecycle.js";
@@ -581,13 +582,13 @@ async function cmdStatus(ctx: ExtensionContext): Promise<void> {
     // had two answers. The condition is now the one `/glla status` uses.
     lines.push(`Completion audit: ${formatStoredAuditLifecycle(g, { inFlight: flags.completionAuditInFlight, queued: flags.latestAuditProgress?.label === "queued" })}`);
   }
-  if (g.pauseReason) lines.push(`${view.lifecycle === "waiting" ? "Wait checkpoint" : "Paused"}: ${sanitizeProviderDisplayText(g.pauseReason)}`);
+  if (g.pauseReason) lines.push(`${view.lifecycle === "waiting" ? "Wait checkpoint" : "Paused"}: ${sanitizePauseProse(g.pauseReason)}`);
   if (g.backgroundWait) {
     lines.push(`Background checkpoint: ${sanitizeDisplayText(g.backgroundWait.reason)}`);
     for (const dependency of g.backgroundWait.dependencies) lines.push(`Dependency ${sanitizeDisplayText(dependency.runId)}: ${dependency.outcome}${dependency.asyncDir ? ` · artifact ${sanitizeDisplayText(dependency.asyncDir)}` : ""}`);
   }
-  if (g.status === "paused" && !g.pendingCompletion) {
-    if (g.pauseSuggestedAction) lines.push(`Next: ${sanitizeProviderDisplayText(g.pauseSuggestedAction)}`);
+  if (g.status === "paused" && !g.pendingCompletion && !uiStatus.prerequisite) {
+    if (g.pauseSuggestedAction) lines.push(`Next: ${sanitizePauseProse(g.pauseSuggestedAction)}`);
     else if (g.pauseKind === "decision" && g.pauseOptions?.length) lines.push(`Choose: ${activeGoalSurfaceCommand("decide")}`);
     else lines.push(`Resume: ${activeGoalSurfaceCommand("resume")}`);
   }

@@ -1,7 +1,8 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { compactDisplayText, TWEAK_COMMAND, tweakSuggestionTruncated } from "./goal-loop-core.js";
 import { Box, Text, truncateToWidth } from "@earendil-works/pi-tui";
-import { humanCheckTime, humanTextPreview } from "./human-handoff.js";
+import { BLOCKED_ACTION_HEADING, MISSING_BLOCKED_ACTION, humanCheckTime, humanTextPreview, isResumeOnlyAction } from "./human-handoff.js";
+import { sanitizePauseProse } from "./quota-retry.js";
 
 export const ACTION_REMINDER_CUSTOM_TYPE = "glla-action-reminder";
 
@@ -26,6 +27,8 @@ export interface ActionReminderPresentation {
   heading: string;
   why: string;
   next: string;
+  /** Put a concrete human step before supporting context. */
+  actionFirst?: boolean;
   /** Conditional retry copy; a resume command does not resolve a blocker. */
   resumeHint?: string;
   resumeCommand?: string;
@@ -195,10 +198,10 @@ export function buildActionReminder(input: {
     parkState,
   });
   const diagnostic = input.diagnostic?.trim();
+  const whyLine = `Why: ${presentation.why}`;
   const content = [
     presentation.heading,
-    `Why: ${presentation.why}`,
-    presentation.next,
+    ...(presentation.actionFirst ? [presentation.next, whyLine] : [whyLine, presentation.next]),
     ...(presentation.resumeHint ? [presentation.resumeHint] : []),
     parkState === "redirect"
       ? "Your work is saved while I handle the new request."
@@ -234,7 +237,7 @@ export function buildPausePresentation(input: {
   resumeAt?: string;
   parkState: ActionReminderParkState;
 }): ActionReminderPresentation {
-  const displayed = { ...input, reason: compactDisplayText(input.reason), action: compactDisplayText(input.action), resumeCommand: compactDisplayText(input.resumeCommand), resumeAt: input.resumeAt ? compactDisplayText(input.resumeAt) : undefined };
+  const displayed = { ...input, reason: compactDisplayText(sanitizePauseProse(input.reason)), action: sanitizePauseProse(input.action), resumeCommand: compactDisplayText(input.resumeCommand), resumeAt: input.resumeAt ? compactDisplayText(input.resumeAt) : undefined };
   const why = humanTextPreview(displayed.reason) || "The current turn cannot continue safely.";
   if (displayed.parkState === "redirect") {
     return {
@@ -278,15 +281,16 @@ export function buildPausePresentation(input: {
     // Missing actions in historical cards defaulted to the resume command.
     // Do not extract/invent a prerequisite from prose; keep the full reason
     // prominent and point to it when the only suggested action is retry.
-    const resumeOnly = !displayed.action || /^(?:(?:run|use)\s+)?[`'"]?\/(?:goal|list|loop|glla)\s+resume[`'"]?[.!]?$/i.test(displayed.action);
+    const resumeOnly = isResumeOnlyAction(displayed.action);
     return {
-      heading: "Your help is needed",
+      heading: BLOCKED_ACTION_HEADING,
       why,
+      actionFirst: !resumeOnly,
       next: resumeOnly
-        ? "Next: Complete the requirement described above, then tell me the result."
+        ? `Next: ${MISSING_BLOCKED_ACTION}`
         : (frameTweakSuggestion(displayed.action) ?? `Next: ${displayed.action}`),
       resumeHint: displayed.resumeCommand
-        ? `Then use ${displayed.resumeCommand} to continue. Resuming alone does not fix the blocker.`
+        ? `After that, use ${displayed.resumeCommand} to continue. Resuming alone does not fix the blocker.`
         : undefined,
       resumeCommand: displayed.resumeCommand,
       parkState: displayed.parkState,
@@ -323,17 +327,18 @@ export function registerActionReminderRenderer(pi: ExtensionAPI): void {
         : `⏸ GLLA ${presentation.heading}`;
     const box = new Box(outputPad, 1, (t) => theme.bg("customMessageBg", t));
     box.addChild(new Text(theme.fg(color, heading), 0, 0));
-    // A wait's check/action comes before its supporting reason. Blockers
-    // still lead with the prerequisite the person needs to resolve.
+    // Lead with the check or the concrete action. When no action was
+    // recorded, the requirement in the reason is the only useful lead.
     const timedWait = kind === "wait" && parkState === "automatic";
     if (timedWait) {
       box.addChild(new Text(theme.fg("accent", details?.resumeAt ? `Next check: ${humanCheckTime(details.resumeAt)}` : "No next check is scheduled."), 0, 0));
       box.addChild(new Text("This turn stopped intentionally to wait — not because the task failed.", 0, 0));
     }
-    box.addChild(new Text(`Why: ${expanded ? compactDisplayText(details?.reason ?? presentation.why) : presentation.why}`, 0, 0));
-    if (presentation.next) box.addChild(new Text(theme.fg("accent", timedWait && details?.resumeAt
+    const why = new Text(`Why: ${expanded ? sanitizePauseProse(details?.reason ?? presentation.why) : presentation.why}`, 0, 0);
+    const next = new Text(theme.fg(presentation.actionFirst ? color : "accent", timedWait && details?.resumeAt
       ? "No action is needed while this session is active and automatic checks are enabled. This is a progress check, not a promise of completion; use /glla status if unsure."
-      : presentation.next), 0, 0));
+      : presentation.next), 0, 0);
+    for (const line of presentation.actionFirst ? [next, why] : [why, next]) box.addChild(line);
     if (presentation.resumeCommand && presentation.parkState !== "automatic") {
       box.addChild(new Text(presentation.resumeHint ?? theme.fg("dim", `Resume: ${presentation.resumeCommand}`), 0, 0));
     }

@@ -5,6 +5,7 @@ import * as vm from 'node:vm';
 import ts from 'typescript';
 import { classifyInterruption } from '../extensions/interruption-policy.js';
 import { buildActionReminder } from '../extensions/action-reminder.js';
+import { sanitizePauseProse } from '../extensions/quota-retry.js';
 
 // Exercise the actual tool method with the same boolean refusal exposed by
 // the production transaction boundary, without touching the live journal.
@@ -29,7 +30,7 @@ for (const admitted of [false, true]) test(`pause result reflects durable admiss
     state, classifyInterruption, foreignToolGuard: () => undefined, currentToolContext: () => ctx,
     claimedMissingGllaTool: () => undefined, isProviderRecoveryArmed: () => false,
     providerErrorPresentation: (raw: string) => ({ sensitive: false, display: raw }),
-    sanitizeProviderDisplayText: (text: string) => text,
+    sanitizePauseProse,
     updateGoal: (patch: object) => { if (admitted) Object.assign(state.goal, patch); return admitted; },
     maybeDecisionPopup: noop, buildActionReminder,
     extensionApi: { sendMessage: () => events.push('card') }, ACTION_REMINDER_CUSTOM_TYPE: 'fixture',

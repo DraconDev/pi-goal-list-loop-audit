@@ -71,6 +71,31 @@ test('narrow footers reserve required commands before secondary context', () => 
   }
 });
 
+test('a trailing resume command is never promoted ahead of the missing prerequisite', () => {
+  const state = fixture();
+  Object.assign(state.goal!, { status: 'paused', pauseKind: 'blocked', pauseSource: 'agent',
+    pauseReason: 'The toolbar screenshot is missing.',
+    pauseSuggestedAction: 'Attach the full-window screenshot of the open toolbar popup, then use /goal resume.' });
+  const status = projectUiStatus(state, { now: NOW });
+  for (const width of [32, 40, 80, 96]) {
+    const text = buildUiStatusFooter(status, NOW, undefined, width);
+    assert.match(text, /Attach the full-window/);
+    assert.ok(!text.includes('/goal resume') || text.indexOf('/goal resume') > text.indexOf('Attach'), text);
+  }
+});
+
+test('resume-only legacy advice does not displace the saved reason on a short manual card', () => {
+  const state = fixture();
+  Object.assign(state.goal!, { status: 'paused', pauseKind: 'blocked', pauseSource: 'agent',
+    pauseReason: 'The toolbar screenshot is missing.', pauseSuggestedAction: 'Use /goal resume to continue.' });
+  const uiStatusContext = { now: NOW };
+  const lines = buildWidgetLines(state, undefined, NOW, undefined, 80, { uiStatusContext, maxWidgetLines: 3 })!;
+  assert.equal(lines.length, 3);
+  assert.match(lines[1]!, /why: The toolbar screenshot is missing/);
+  assert.match(lines[2]!, /\/glla status/);
+  assert.doesNotMatch(lines.join('\n'), /\/goal resume/);
+});
+
 test('persistence-hold footer preserves the inspection command after prerequisite prose', () => {
   const state = fixture();
   const status = projectUiStatus(state, { now: NOW, persistenceHold: 'Journal write failed' });
@@ -105,7 +130,7 @@ test('screenshot-shaped blocked glance keeps action first and diagnostics in det
     assert.ok(lines.length <= 8, `${width} compact rows: ${lines.length}\n${text}`);
     assert.ok(lines.every(line => visibleWidth(line) <= width));
     assert.ok(text.indexOf('next:') < text.indexOf('why:'), text);
-    assert.match(text, /resume: \/goal resume; fix first/);
+    assert.match(text, /resume: after that, \/goal resume/);
     assert.doesNotMatch(text, /selected:|compaction:|212109|token target/);
     assert.match(lines.at(-1)!, /(?:details|more): \/glla status/);
   }
