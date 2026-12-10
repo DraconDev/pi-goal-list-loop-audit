@@ -6,7 +6,7 @@
 
 - **Baseline:** `a5bb36ecd24c6a2599aa82296b4c218005f117d4` (tree `3270777d993a0e921388478ae5ded8dfd4be5ed2`). The audit started while an existing pause-card change was uncommitted; this first captured commit includes that change. The earlier `12f0d82d` is not the baseline for regression comparison.
 - **Final evidence revision:** `eb34c6eddc54d184f34d28978cdfce176c0ed9ac`, which includes the rehearsal follow-up in `b3a682ba`. This report and evidence are recorded separately so the report can name the code it verified.
-- Linux, Node 24.18.0, Bun 1.3.14 (the CI version), Pi SDK/CLI 0.99.1 (the locked development host), GLLA manifest 0.41.4. The displayed package version is unchanged; it does not attest that these source changes were installed or published.
+- Linux, Node 24.18.0, Bun 1.3.14 (the CI version), Pi SDK/CLI 0.99.1 (the locked development host) and 1.9.0 (matching disposable peer install), GLLA manifest 0.41.4. The displayed package version is unchanged; it does not attest that these source changes were installed or published.
 - Started with the coverage register and individual failure paths from the [October 4 full audit](FULL-AUDIT-0.39.0-2026-10-04.md) and [October 2 audit](FULL-AUDIT-2026-10-02.md). Traced current command, state write, dispatch, verdict, and terminal delivery paths. Injected write refusals only in fixture directories. New Pi fixtures use temporary homes, agent state, projects and sessions and a loopback-only provider. Prior reports and archived gate logs were not counted as current verification.
 
 ## Confirmed defects, ranked by consequence
@@ -49,6 +49,8 @@ timeout -k 15 340 node tests/evidence/verify-isolated-lifecycle.mjs
 - **Loop:** `measure=none max=2` ran two observable iterations and reported `max iterations reached (2)` with no completion audit archive.
 - **Respec:** the actual headless dialog fallback accepted initial scope once. The requirement remained `open` and the project archive was absent at the primary and challenge verdict boundaries. The final project archive and journal agree on the verified requirement and auditor model.
 
+All four scenarios passed on Pi 0.99.1 and 1.9.0. To repeat with 1.9.0, export the final revision with `git archive`; install `@earendil-works/pi-ai`, `pi-agent-core`, `pi-coding-agent` and `pi-tui` at 1.9.0 and `typebox@1.3.14` in a separate temporary npm prefix, then link its `node_modules` into that export. Use the same fixture command; it checks the actual local SDK and uses that peer's CLI for the auditor.
+
 The provider is a test double, not the auditor process. It read what the real detached Pi CLI returned from its real `read` tool; it did not write result files, edit GLLA state, or impersonate worker authentication.
 
 ## Improvements and residual limitations (not fixed in this audit)
@@ -60,7 +62,7 @@ The provider is a test double, not the auditor process. It read what the real de
 
 ## Gate ledger
 
-The release runner executes the full suite before typecheck, Jiti, offline extension allowlist, inventory, name checks, dry-run packing and installed-package smoke. Where a runner stops before later steps, these checks are run separately. See [gate evidence](glla-full-audit-evidence/gates.txt) for exit and count output.
+With Bun 1.3.14 first on `PATH`, `timeout -k 20 2700 npm run release:check` executes the full suite before typecheck, Jiti, offline extension allowlist, inventory, name checks, dry-run packing and installed-package smoke. Where a runner stops before later steps, these checks are run separately. See [gate evidence](glla-full-audit-evidence/gates.txt) for exit and count output.
 
 | Gate | Result |
 | --- | --- |

@@ -73,3 +73,18 @@ ISOLATED_RECOVERY_FAIL <disposable-fixture> AssertionError [ERR_ASSERTION]: init
 
 
 The final release runner result will be appended after it exits.
+
+Final ref (eb34c6ed) typecheck, exit 0:
+
+> pi-goal-list-loop-audit@0.41.4 check
+> tsc --noEmit
+
+
+Final focused runs, exit 0:
+ 188 pass
+ 0 fail
+Ran 188 tests across 18 files. [41.63s]
+Successor/pause/finish and persistence subset, exit 0:
+ 33 pass
+ 0 fail
+Ran 33 tests across 4 files. [2.04s]

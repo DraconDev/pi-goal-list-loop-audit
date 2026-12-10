@@ -1,7 +1,15 @@
-$ timeout -k 15 340 node tests/evidence/verify-isolated-lifecycle.mjs
+$ timeout -k 10 340 node tests/evidence/verify-isolated-lifecycle.mjs
 goal: paused cold restart, same session and goal; durable approval before archive
 list: three distinct items worked and archived in order; empty queue and no queue sidecars
 loop: max iterations reached (2); two artifacts; no audit archive
 respec: one confirmed requirement remained open before review, then verified and archived with auditor evidence
 {"host":"0.99.1","extension":"0.41.4","auditObservations":[{"phase":"goal-resume","artifact":"restart-proof.txt","round":"primary","beforeVerdictArchive":false},{"phase":"list","artifact":"list-one.txt","round":"primary","beforeVerdictArchive":false},{"phase":"list","artifact":"list-two.txt","round":"primary","beforeVerdictArchive":false},{"phase":"list","artifact":"list-three.txt","round":"primary","beforeVerdictArchive":false},{"phase":"respec","artifact":"respec-proof.txt","round":"primary","beforeVerdictArchive":false},{"phase":"respec","artifact":"respec-proof.txt","round":"challenge","beforeVerdictArchive":false}]}
+ISOLATED_LIFECYCLE_PASS
+
+Same committed source in a disposable export with all Pi peers at 1.9.0:
+goal: paused cold restart, same session and goal; durable approval before archive
+list: three distinct items worked and archived in order; empty queue and no queue sidecars
+loop: max iterations reached (2); two artifacts; no audit archive
+respec: one confirmed requirement remained open before review, then verified and archived with auditor evidence
+{"host":"1.9.0","extension":"0.41.4","auditObservations":[{"phase":"goal-resume","artifact":"restart-proof.txt","round":"primary","beforeVerdictArchive":false},{"phase":"list","artifact":"list-one.txt","round":"primary","beforeVerdictArchive":false},{"phase":"list","artifact":"list-two.txt","round":"primary","beforeVerdictArchive":false},{"phase":"list","artifact":"list-three.txt","round":"primary","beforeVerdictArchive":false},{"phase":"respec","artifact":"respec-proof.txt","round":"primary","beforeVerdictArchive":false},{"phase":"respec","artifact":"respec-proof.txt","round":"challenge","beforeVerdictArchive":false}]}
 ISOLATED_LIFECYCLE_PASS

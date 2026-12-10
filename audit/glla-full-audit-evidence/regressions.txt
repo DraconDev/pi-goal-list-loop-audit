@@ -39,3 +39,16 @@ loop: max iterations reached (2); two artifacts; no audit archive
 ISOLATED_LIFECYCLE_FAIL; disposable state retained at <disposable-fixture>
 +   'AssertionError [ERR_ASSERTION]: missing Pi tool propose_project_requirements'
 Final isolated lifecycle fixture: see isolated-lifecycle.txt.
+
+Fresh reviewer follow-up: same paused-predecessor test, before and after matching the predecessor archive witness.
+Pre-review (2d9cf850), exit 1: cold reload recovers the selected successor — expected "Write the replacement artifact", actual undefined.
+Final (eb34c6ed), exit 0:
+bun test v1.3.14 (0d9b296a)
+
+tests/durable-admission-runtime.test.ts:
+(pass) list replacement retains its selected item across predecessor archive and successor journal failure [353.81ms]
+
+ 1 pass
+ 9 filtered out
+ 0 fail
+Ran 1 test across 1 file. [1.66s]
