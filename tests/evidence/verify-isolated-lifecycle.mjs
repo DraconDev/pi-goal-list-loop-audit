@@ -70,7 +70,12 @@ async function runPi(phase, root, cwd) {
   const no = () => {};
   const faults = [], notices = [], confirmations = [];
   const uiContext = {
-    select: async () => undefined, confirm: async (title) => { confirmations.push(title); return false; }, input: async () => undefined,
+    select: async () => undefined,
+    confirm: async (title, body) => {
+      confirmations.push(title);
+      return phase === 'list' && title === 'Import into list?' && ['list-one.txt', 'list-two.txt', 'list-three.txt'].every(name => body.includes(name));
+    },
+    input: async () => undefined,
     notify: (text, level) => notices.push({ text, level }), onTerminalInput: () => no,
     setStatus: no, setWorkingMessage: no, setWorkingVisible: no, setWorkingIndicator: no, setHiddenThinkingLabel: no, setWidget: no, setFooter: no, setHeader: no, setTitle: no,
     custom: async () => { confirmations.push('custom'); return phase === 'respec' ? 'Yes' : undefined; },
@@ -111,6 +116,7 @@ async function runPi(phase, root, cwd) {
     console.log('goal: paused cold restart, same session and goal; durable approval before archive');
   } else if (phase === 'list') {
     await command('/list add\n- Write list-one.txt. Done when: list-one.txt contains the fixture proof marker.\n- Write list-two.txt. Done when: list-two.txt contains the fixture proof marker.\n- Write list-three.txt. Done when: list-three.txt contains the fixture proof marker.');
+    assert.deepEqual(confirmations, ['Import into list?']);
     await until('all three archived list items', () => files(cwd, 'archive').filter(name => name.endsWith('.md')).length === 3 && !snapshot(cwd).goal);
     const rows = journal(cwd).filter(row => row.type === 'goal_archived' && row.value.status === 'complete');
     assert.deepEqual(rows.map(row => row.value.objective), ['Write list-one.txt.', 'Write list-two.txt.', 'Write list-three.txt.']);
