@@ -3528,8 +3528,16 @@ export function readState(cwd: string): State {
   const transactionBaseMatches = !!transaction?.baseStateLineHash
     && !!lastStateLine
     && transaction.baseStateLineHash === stateLineFingerprint(lastStateLine);
+  // Replacing a goal projects its predecessor's terminal state before the
+  // successor. Only that exact journal witness may advance the base fence.
+  const predecessorArchivedForTransaction = !!transaction?.replacesGoalId
+    && parsed.goal?.id === transaction.replacesGoalId
+    && parsed.goal.status === "aborted"
+    && !!transaction.state.goal
+    && parsed.goal.stopReason === `replaced by goal ${transaction.state.goal.id}`;
   const transactionIsNewer = transaction && (
     !lastStateLine
+    || predecessorArchivedForTransaction
     // A hashed transaction was created from this exact state line. It is
     // still the interrupted successor even when a wall-clock adjustment
     // makes its timestamp appear older; a different line must never be
@@ -4143,6 +4151,8 @@ export interface GoalStateTransaction {
    * It disambiguates same-millisecond writes from an unrelated later state
    * update, while older transactions without the field remain readable. */
   baseStateLineHash?: string;
+  /** Predecessor whose matching terminal archive row may follow the base. */
+  replacesGoalId?: string;
 }
 
 function stateLineFingerprint(line: string): string {
@@ -4170,7 +4180,7 @@ export function goalStateTransactionPath(cwd: string): string {
   return path.join(piGlaDir(cwd), GOAL_STATE_TRANSACTION_FILE);
 }
 
-export function writeGoalStateTransaction(cwd: string, snapshot: State): boolean {
+export function writeGoalStateTransaction(cwd: string, snapshot: State, replacesGoalId?: string): boolean {
   if (stateRootPending()) return false;
   const file = goalStateTransactionPath(cwd);
   const temp = `${file}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
@@ -4183,6 +4193,7 @@ export function writeGoalStateTransaction(cwd: string, snapshot: State): boolean
         at: new Date().toISOString(),
         state: snapshot,
         ...(baseStateLine ? { baseStateLineHash: stateLineFingerprint(baseStateLine) } : {}),
+        ...(replacesGoalId ? { replacesGoalId } : {}),
       }), { encoding: "utf-8", flag: "wx" });
       fs.renameSync(temp, file);
       return true;
@@ -4206,6 +4217,7 @@ export function readGoalStateTransaction(cwd: string): GoalStateTransaction | nu
       at: raw.at,
       state: { goal: snapshot.goal ?? null, ...snapshot } as State,
       ...(typeof raw.baseStateLineHash === "string" ? { baseStateLineHash: raw.baseStateLineHash } : {}),
+      ...(typeof raw.replacesGoalId === "string" && isSafePersistedId(raw.replacesGoalId) ? { replacesGoalId: raw.replacesGoalId } : {}),
     };
   } catch {
     return null;

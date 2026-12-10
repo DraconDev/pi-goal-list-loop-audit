@@ -960,7 +960,9 @@ function setGoal(goal: Goal, ctx: ExtensionContext, via = "user"): boolean {
   // published. This is the replacement transaction's commit point: after it
   // lands, archiveCurrentGoal may clear the old live slot, and setGoal below
   // can still finish from the durable successor snapshot after a crash.
-  if (!writeGoalStateTransaction(ctx.cwd, { ...state, goal: successor })) {
+  const predecessor = state.goal;
+  const replacesGoalId = predecessor && predecessor.id !== goal.id && ["active", "paused", "auditing"].includes(predecessor.status) ? predecessor.id : undefined;
+  if (!writeGoalStateTransaction(ctx.cwd, { ...state, goal: successor }, replacesGoalId)) {
     ctx.ui.notify("New objective not started — the durable goal transaction could not be written. Fix .pi-glla storage and retry.", "warning");
     return false;
   }
@@ -989,7 +991,7 @@ function setGoal(goal: Goal, ctx: ExtensionContext, via = "user"): boolean {
     // objective in the ledger (nothing is silently lost — the contract,
     // status, and audit tail needed to recreate it are all inline) and
     // proceed with the replacement.
-    if (!archiveCurrentGoal(ctx, "aborted", replacementReason)) {
+    if (!archiveCurrentGoal(ctx, "aborted", replacementReason, {}, { replacementGoalId: successor.id })) {
       appendLedger(ctx.cwd, "goal_superseded_unarchived", {
         oldGoalId: replaced.id,
         objective: replaced.objective,
@@ -1344,7 +1346,7 @@ export function archiveCurrentGoal(
   // v0.38.50: agent-structured finding groups ride the audited claim into
   // the archive rich section only — abort/wip paths omit it (flat fallback).
   // v0.38.52: same for the gate inventory.
-  opts?: { findingGroups?: FindingGroup[]; gateRows?: GateRow[]; gateReceipts?: MechanicalGateReceipt[]; priorCompletionSummary?: string; terminalRender?: { goalId: string; objective: string; chatLines: string[] } },
+  opts?: { findingGroups?: FindingGroup[]; gateRows?: GateRow[]; gateReceipts?: MechanicalGateReceipt[]; priorCompletionSummary?: string; replacementGoalId?: string; terminalRender?: { goalId: string; objective: string; chatLines: string[] } },
   persistence: SettlementPersistence = settlementPersistence,
 ): boolean {
   const { writeArchiveIntent, clearArchiveIntent, updateArchiveIntentPhase,
@@ -1584,7 +1586,9 @@ export function archiveCurrentGoal(
   // and clear the slot only after any list cascade/reviewer work below has
   // had a chance to choose a successor.
   const closeArchivedSlot = () => {
-    if (state.goal?.id !== goal.id) return;
+    // A replacement's transaction can recover over this exact archive row.
+    // Do not erase the witness with an intermediate unbound null snapshot.
+    if (state.goal?.id !== goal.id || opts?.replacementGoalId) return;
     // v0.35.72: the completion notification is the single live-session
     // outcome surface. Clear the legacy lastOutcome field so an upgrade or a
     // stale state line cannot repaint a second "done" row after archival;
