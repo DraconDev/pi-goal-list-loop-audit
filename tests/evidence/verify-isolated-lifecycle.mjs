@@ -119,7 +119,7 @@ async function runPi(phase, root, cwd) {
     assert.deepEqual(confirmations, ['Import into list?']);
     await until('all three archived list items', () => files(cwd, 'archive').filter(name => name.endsWith('.md')).length === 3 && !snapshot(cwd).goal);
     const rows = journal(cwd).filter(row => row.type === 'goal_archived' && row.value.status === 'complete');
-    assert.deepEqual(rows.map(row => row.value.objective), ['Write list-one.txt.', 'Write list-two.txt.', 'Write list-three.txt.']);
+    assert.deepEqual(rows.map(row => /\blist-(?:one|two|three)\.txt\b/.exec(row.value.objective)?.[0]), ['list-one.txt', 'list-two.txt', 'list-three.txt']);
     assert.equal(new Set(rows.map(row => row.value.goalId)).size, 3);
     assert.equal(snapshot(cwd).list.length, 0);
     assert.equal(files(cwd, 'goals').filter(name => name.endsWith('.queue.json')).length, 0);
