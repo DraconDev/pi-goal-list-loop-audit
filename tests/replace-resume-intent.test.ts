@@ -28,7 +28,7 @@ test("v0.34.103 (issue #6 Defect A): replacing a wait goal with a scheduled resu
   // The replace archive branch captures the superseded goal BEFORE archiving:
   assert.match(setGoal, /const replaced = state\.goal;/);
   assert.match(setGoal, /const hadScheduledResume = !!replaced\.pauseResumeAt;/);
-  assert.match(setGoal, /archiveCurrentGoal\(ctx, "aborted", replacementReason\)/);
+  assert.match(setGoal, /archiveCurrentGoal\(ctx, "aborted", replacementReason\s*[,)]/);
   // The warning only fires when a scheduled resume was actually pending:
   assert.match(setGoal, /if \(hadScheduledResume\)/);
   assert.match(setGoal, /"replaced_resume_cancelled"/);

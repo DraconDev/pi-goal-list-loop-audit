@@ -238,7 +238,7 @@ test("last-wins source pins: setGoal preserves-then-proceeds, refusal text gone"
   assert.match(setGoal, /goal_superseded_unarchived/);
   assert.match(setGoal, /starts anyway/);
   assert.ok(!setGoal.includes("New objective not started — the current"), "the archival-failure refusal is gone");
-  assert.match(setGoal, /archiveCurrentGoal\(ctx, "aborted", replacementReason\)/, "honest archive is still attempted first");
+  assert.match(setGoal, /archiveCurrentGoal\(ctx, "aborted", replacementReason\s*[,)]/, "honest archive is still attempted first, with or without transaction metadata");
 });
 
 test("audit-2026-09-06: same-session lineage reclaims quietly — no steal event", async () => {
