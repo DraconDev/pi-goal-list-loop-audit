@@ -1,0 +1,23 @@
+$ GLLA_UI_EVIDENCE_DIR=<temporary-dir> bun tests/evidence/render-ui-audit.ts
+Widths validated with the host visibleWidth function; representative blocked card renders follow.
+Rendered 304 actual component/card frames across two host themes and four widths.
+{"frames":304,"widths":[40,60,80,120],"outside":0,"first":[]}
+40                                         
+ ⏸ GLLA Blocked — action required       
+ Next: Resolve the failing check, then  
+ /goal resume.                          
+ Why: Verification needs one more       
+ observation before work can continue.  
+ After that, use /goal resume to        
+ continue. Resuming alone does not fix  
+ the blocker.                           
+ Your work is saved.                    
+                                        
+80                                                                                 
+ ⏸ GLLA Blocked — action required                                               
+ Next: Resolve the failing check, then /goal resume.                            
+ Why: Verification needs one more observation before work can continue.         
+ After that, use /goal resume to continue. Resuming alone does not fix the      
+ blocker.                                                                       
+ Your work is saved.                                                            
+                                                                                

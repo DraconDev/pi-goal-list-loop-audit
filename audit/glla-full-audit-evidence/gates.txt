@@ -1,0 +1,75 @@
+Baseline release runner (Git source export), exit 1:
+(fail) v0.38.55: final repository state closes the archive when readable, never chat [15.38ms]
+(skip) commit survives the auto-committer daemon (item 32, env-gated watched repo)
+(fail) paused goal status includes its saved next action without inventing one [22.20ms]
+(skip) commit survives the auto-committer daemon (item 32, env-gated watched repo)
+(fail) v0.38.55: final repository state closes the archive when readable, never chat [15.38ms]
+(fail) paused goal status includes its saved next action without inventing one [22.20ms]
+ 4789 pass
+ 1 skip
+ 2 fail
+Ran 4792 tests across 505 files. [1288.02s]
+
+Targeted final checkout results:
+ 167 pass
+ 0 fail
+Ran 167 tests across 16 files. [36.08s]
+
+$ npm run check (exit 0)
+
+> pi-goal-list-loop-audit@0.41.4 check
+> tsc --noEmit
+
+
+Release components recorded separately (exit annotations below):
+
+> pi-goal-list-loop-audit@0.41.4 test:jiti
+> node tests/repro-jiti-state-split.test.mjs
+
+✔ jiti: /list audit enqueues, persists the item, and ACTIVATES (state binding not split) (5229.918952ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5654.301554
+jiti_exit=0
+
+> pi-goal-list-loop-audit@0.41.4 test:auditor-extensions
+> node scripts/verify-auditor-extensions-offline.mjs
+
+OK: -e <resolved-path> registered 1 glla-auditor-fixture models offline (PI_OFFLINE=1)
+OK: no temporary extension install directory created
+VERIFIED offline auditor extension loading via resolved path: scripts/auditor-extension-fixture.mjs
+auditor_extensions_exit=0
+
+> pi-goal-list-loop-audit@0.41.4 check:inventory
+> node scripts/generate-inventory.mjs --check
+
+inventory_exit=0
+
+> pi-goal-list-loop-audit@0.41.4 check:names
+> node scripts/check-no-project-names.mjs
+
+no-project-names: clean — 272 lines new since v0.41.4 checked against 14 watched name(s) (7 plaintext, 7 hashed).
+names_exit=0
+pack_dry_run_exit=0
+
+$ node scripts/release-pack-smoke.mjs (exit 0)
+OK: packed launcher loaded and worker completed its bounded RPC probe (challenge confirmed)
+OK: packed glla-delegate skill loads with zero diagnostics
+OK: installed and imported pi-goal-list-loop-audit@0.41.4 from its packed tarball
+
+Optional provider fixture (baseline and final, exit 1 in both):
+ISOLATED_RECOVERY_FAIL <disposable-fixture> AssertionError [ERR_ASSERTION]: initial failure + all ten configured same-model retries
+
+1 !== 11
+
+ISOLATED_RECOVERY_FAIL <disposable-fixture> AssertionError [ERR_ASSERTION]: initial failure + all ten configured same-model retries
+
+1 !== 11
+
+
+The final release runner result will be appended after it exits.

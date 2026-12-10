@@ -1,0 +1,41 @@
+Same test inputs, different GLLA source revisions. Timing and process identifiers are incidental.
+
+$ bun test tests/durable-admission-runtime.test.ts tests/respec-builder-audit-runtime.test.ts -t 'list promotion|does not claim a transition|completion receipt cannot escape'
+Baseline (a5bb36ecd), exit 1:
+(fail) a project completion receipt cannot escape an uncommitted terminal state [211.86ms]
+(fail) list promotion preserves exactly one copy of the selected item when the journal write fails [79.12ms]
+(fail) loop pause does not claim a transition when its journal refuses the write [18.51ms]
+(fail) loop stop does not claim a transition when its journal refuses the write [20.64ms]
+(fail) loop finish does not claim a transition when its journal refuses the write [14.33ms]
+(fail) loop start Write another fixture does not claim a transition when its journal refuses the write [16.76ms]
+ 1 pass
+ 37 filtered out
+ 6 fail
+Ran 7 tests across 2 files. [1.74s]
+
+Final (2d9cf850), exit 0:
+bun test v1.3.14 (0d9b296a)
+
+tests/respec-builder-audit-runtime.test.ts:
+(pass) a project completion receipt cannot escape an uncommitted terminal state [169.27ms]
+
+tests/durable-admission-runtime.test.ts:
+(pass) list promotion preserves exactly one copy of the selected item when the transaction write fails [55.23ms]
+(pass) list promotion preserves exactly one copy of the selected item when the journal write fails [65.26ms]
+(pass) loop pause does not claim a transition when its journal refuses the write [40.86ms]
+(pass) loop stop does not claim a transition when its journal refuses the write [23.01ms]
+(pass) loop finish does not claim a transition when its journal refuses the write [30.01ms]
+(pass) loop start Write another fixture does not claim a transition when its journal refuses the write [25.91ms]
+
+ 7 pass
+ 37 filtered out
+ 0 fail
+Ran 7 tests across 2 files. [1195.00ms]
+
+Baseline isolated lifecycle fixture, exit 1 (first three modes passed):
+goal: paused cold restart, same session and goal; durable approval before archive
+list: three distinct items worked and archived in order; empty queue and no queue sidecars
+loop: max iterations reached (2); two artifacts; no audit archive
+ISOLATED_LIFECYCLE_FAIL; disposable state retained at <disposable-fixture>
++   'AssertionError [ERR_ASSERTION]: missing Pi tool propose_project_requirements'
+Final isolated lifecycle fixture: see isolated-lifecycle.txt.
