@@ -129,27 +129,26 @@ for (const command of ['pause', 'stop', 'finish', 'start Write another fixture']
 
 test("list replacement retains its selected item across predecessor archive and successor journal failure", async () => {
   const cwd = tmpCwd();
-  const predecessor = seedGoal({ id: "paused-predecessor", status: "paused", policy: "goal", objective: "Keep the paused predecessor" });
+  const predecessorId = "paused-predecessor";
+  const predecessor = seedGoal({ id: predecessorId, status: "paused", policy: "goal", objective: "Keep the paused predecessor" });
   const first = { id: "replacement-first", objective: "Write the replacement artifact", addedAt: new Date().toISOString(), queueOrder: 1 };
   const second = { id: "replacement-second", objective: "Write the later artifact", addedAt: first.addedAt, queueOrder: 2 };
   seedState(cwd, { goal: predecessor, list: [first, second] });
   for (const item of [first, second]) assert.equal(writeQueueItemFile(cwd, item).wrote, true);
+  fs.writeFileSync(path.join(cwd, '.pi-glla', 'settings.json'), JSON.stringify({ carryover: 'resume' }));
   const pi = new MockPi(); activate(pi.api);
   const ctx = makeMockCtx(cwd, { sessionManager: { name: "paused-replacement-recovery" } });
   await pi.fire("session_start", { reason: "startup" }, ctx);
   const ledger = path.join(cwd, ".pi-glla", "active.jsonl");
   const backup = `${ledger}.saved`;
   let faulted = false;
-  const setStatus = ctx.ui.setStatus.bind(ctx.ui);
-  ctx.ui.setStatus = (key, text) => {
-    setStatus(key, text);
-    if (!faulted && state.goal?.id === predecessor.id && state.goal.status === "aborted" && fs.existsSync(archivedGoalPath(cwd, predecessor.id))) {
-      const rows = fs.readFileSync(ledger, "utf8").trim().split("\\n").map(line => JSON.parse(line));
-      if (rows.some(row => row.type === "state" && row.value?.goal?.id === predecessor.id && row.value.goal.status === "aborted")) {
-        faulted = true;
-        fs.renameSync(ledger, backup);
-        fs.mkdirSync(ledger);
-      }
+  const notify = ctx.ui.notify.bind(ctx.ui);
+  ctx.ui.notify = (message, type) => {
+    notify(message, type);
+    if (!faulted && /was superseded by the new objective/.test(message) && fs.existsSync(archivedGoalPath(cwd, predecessorId))) {
+      faulted = true;
+      fs.renameSync(ledger, backup);
+      fs.mkdirSync(ledger);
     }
   };
   try {
@@ -158,14 +157,16 @@ test("list replacement retains its selected item across predecessor archive and 
     assert.equal(faulted, true);
     assert.equal(state.goal?.objective, first.objective);
     assert.deepEqual(state.list?.map(item => item.id), [second.id]);
+    fs.rmdirSync(ledger); fs.renameSync(backup, ledger);
+    // Read from disk before shutdown can re-persist the live successor.
+    const reloaded = readState(cwd);
+    assert.equal(reloaded.goal?.objective, first.objective, "cold reload recovers the selected successor");
+    assert.deepEqual(reloaded.list?.map(item => item.id), [second.id]);
+    assert.equal(fs.existsSync(queueItemPath(cwd, first.id)), false, "the recovered successor is not duplicated as a sidecar");
   } finally {
-    if (faulted) { fs.rmdirSync(ledger); fs.renameSync(backup, ledger); }
+    if (faulted && fs.existsSync(backup)) { fs.rmdirSync(ledger); fs.renameSync(backup, ledger); }
     await pi.fire("session_shutdown", { reason: "test-end" }, ctx);
   }
-  const reloaded = readState(cwd);
-  assert.equal(reloaded.goal?.objective, first.objective, "cold reload recovers the selected successor");
-  assert.deepEqual(reloaded.list?.map(item => item.id), [second.id]);
-  assert.equal(fs.existsSync(queueItemPath(cwd, first.id)), false, "the recovered successor is not duplicated as a sidecar");
 });
 
 test("registered carryover refuses final journal failure after predecessor archival, then reloads and retries",  async () => {
