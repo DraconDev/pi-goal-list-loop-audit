@@ -282,6 +282,25 @@ export function replayRespecCompletionSummary(ctx: ExtensionContext): void {
   });
 }
 
+const RESPEC_BUILDER_TOOL_NAMES = [
+  "propose_project_requirements", "plan_project_increment", "claim_project_task", "audit_project_increment",
+  "block_project_requirement", "unblock_project_requirement", "propose_project_refinement",
+] as const;
+
+/** One visibility policy for ordinary turn hooks and pre-dispatch. On Pi's
+ * custom-message path the provider loadout is captured before agent_start. */
+export function respecToolLoadout(pi: ExtensionAPI, active: string[], hasBuilder: boolean, overrides?: { allow?: string[]; hide?: string[] }): string[] {
+  const registered = typeof pi.getAllTools === "function" ? new Set(pi.getAllTools().map(tool => tool.name)) : undefined;
+  let next = active;
+  for (const name of RESPEC_BUILDER_TOOL_NAMES) {
+    const has = next.includes(name);
+    const enable = (hasBuilder || overrides?.allow?.includes(name)) && !overrides?.hide?.includes(name);
+    if (enable && !has && (!registered || registered.has(name))) next = [...next, name];
+    if (!enable && has) next = next.filter(tool => tool !== name);
+  }
+  return next;
+}
+
 export function registerRespecBuilderTools(pi: ExtensionAPI, deps: Host): void {
   host = deps;
   extensionApi = pi;

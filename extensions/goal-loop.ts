@@ -85,7 +85,7 @@ import { releaseAuditorSurfaceForGoal } from "./loops/goal-auditor-surface.js";
 import { compactLoopCompletionSummary, compactTerminalCompletionSummary } from "./completion-summary.js";
 import { inferStartFromSession, type StartContextInference } from "./start-context.js";
 import { createRespecBuilder, respecCoverage, type RespecBuilderState } from "./respec-builder.js";
-import { runRespecBuilderAudit, cancelRespecBuilderAudit } from "./respec-builder-runtime.js";
+import { runRespecBuilderAudit, cancelRespecBuilderAudit, respecToolLoadout } from "./respec-builder-runtime.js";
 import { pressureAttemptPending, flushPressureAttempt } from './context-pressure-attempt.js';
 import { maybeCompactTranscriptAtBoundary } from "./goal-compactor.js";
 
@@ -708,7 +708,15 @@ function sendLoopTurn(): void {
     if (!attempt) return;
     // L5: build once — the retry payload is verbatim by construction.
     const loopTurnContent = loopResync + loopPrompt(loop, regressionNote, strategyNote2, boundsNote, interventionNote, variantNote, hypothesisNote, refineHintNote);
-    flags.extensionApi.sendMessage({
+    // Pi's custom-message dispatch can snapshot tools before its turn hooks.
+    // Apply the same visibility policy before the first model request.
+    const api = flags.extensionApi;
+    if (typeof api.getActiveTools === "function" && typeof api.setActiveTools === "function") {
+      const active = api.getActiveTools();
+      const next = respecToolLoadout(api, active, !!loop.builder, loadSettings(ctx.cwd).toolOverrides);
+      if (next !== active) api.setActiveTools(next);
+    }
+    api.sendMessage({
       customType: GOAL_EVENT_ENTRY,
       content: loopTurnContent,
       display: false,

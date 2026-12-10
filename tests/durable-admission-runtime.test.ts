@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import activate, { __testOnlyResetProcessState } from "../extensions/loops/goal.js";
-import { appendStateSnapshot, archivedGoalPath, goalStateTransactionPath, readState, writeQueueItemFile } from "../extensions/goal-loop-core.js";
+import { appendStateSnapshot, archivedGoalPath, goalStateTransactionPath, queueItemPath, readGoalStateTransaction, readState, writeQueueItemFile } from "../extensions/goal-loop-core.js";
 import { HELD_ON_RESTORE } from "../extensions/goal-loop-forever.js";
 import { replaceState, state } from "../extensions/goal-state.js";
 import { MockPi, makeMockCtx, seedGoal, seedLoop, seedState, tmpCwd } from "./harness/mock-pi.js";
@@ -55,6 +55,43 @@ for (const storedClaim of [false, true]) {
         assert.match(fs.readFileSync(path.join(cwd, ".pi-glla", "active.jsonl"), "utf8"), /"goal_resumed"/);
       }
     } finally { await next.fire("session_shutdown", { reason: "test-end" }, nextCtx); }
+  });
+}
+
+for (const failedWrite of ['transaction', 'journal'] as const) {
+  test(`list promotion preserves exactly one copy of the selected item when the ${failedWrite} write fails`, async () => {
+    const cwd = tmpCwd();
+    const first = { id: 'queue-first', objective: 'Write the first phase artifact', addedAt: new Date().toISOString(), queueOrder: 1 };
+    const second = { id: 'queue-second', objective: 'Write the second phase artifact', addedAt: first.addedAt, queueOrder: 2 };
+    seedState(cwd, { goal: null, list: [first, second] });
+    for (const item of [first, second]) assert.equal(writeQueueItemFile(cwd, item).wrote, true);
+    const pi = new MockPi(); activate(pi.api);
+    const ctx = makeMockCtx(cwd, { sessionManager: { name: 'promotion-refusal' } });
+    await pi.fire('session_start', { reason: 'startup' }, ctx);
+    const ledger = path.join(cwd, '.pi-glla', 'active.jsonl');
+    const obstacle = failedWrite === 'transaction' ? goalStateTransactionPath(cwd) : ledger;
+    if (failedWrite === 'journal') fs.renameSync(ledger, `${ledger}.saved`);
+    fs.mkdirSync(obstacle);
+    try {
+      await pi.command('list', 'next', ctx);
+      if (failedWrite === 'transaction') {
+        assert.equal(state.goal, null, 'no durable successor was admitted');
+        assert.deepEqual(state.list?.map(item => item.id), [first.id, second.id]);
+        assert.ok(fs.existsSync(queueItemPath(cwd, first.id)), 'the unanointed item remains recoverable');
+      } else {
+        assert.equal(state.goal?.objective, first.objective);
+        assert.equal(readGoalStateTransaction(cwd)?.state.goal?.id, state.goal?.id, 'successor commit point landed');
+        assert.deepEqual(state.list?.map(item => item.id), [second.id], 'a committed successor must not re-enter the queue');
+        assert.equal(fs.existsSync(queueItemPath(cwd, first.id)), false);
+      }
+    } finally {
+      fs.rmdirSync(obstacle);
+      if (failedWrite === 'journal') fs.renameSync(`${ledger}.saved`, ledger);
+      await pi.fire('session_shutdown', { reason: 'test-end' }, ctx);
+    }
+    const saved = readState(cwd);
+    assert.equal(saved.goal?.objective, failedWrite === 'journal' ? first.objective : undefined);
+    assert.deepEqual(saved.list?.map(item => item.id), failedWrite === 'journal' ? [second.id] : [first.id, second.id]);
   });
 }
 

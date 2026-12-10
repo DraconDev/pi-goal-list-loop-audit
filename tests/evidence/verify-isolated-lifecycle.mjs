@@ -70,7 +70,10 @@ async function runPi(phase, root, cwd) {
   const no = () => {};
   const faults = [], notices = [], confirmations = [];
   const uiContext = {
-    select: async () => undefined,
+    select: async (title, options) => {
+      confirmations.push(title);
+      return phase === 'respec' && title.includes('Confirm intended project') && options.includes('Yes') ? 'Yes' : undefined;
+    },
     confirm: async (title, body) => {
       confirmations.push(title);
       return phase === 'list' && title === 'Import into list?' && ['list-one.txt', 'list-two.txt', 'list-three.txt'].every(name => body.includes(name));
@@ -78,7 +81,7 @@ async function runPi(phase, root, cwd) {
     input: async () => undefined,
     notify: (text, level) => notices.push({ text, level }), onTerminalInput: () => no,
     setStatus: no, setWorkingMessage: no, setWorkingVisible: no, setWorkingIndicator: no, setHiddenThinkingLabel: no, setWidget: no, setFooter: no, setHeader: no, setTitle: no,
-    custom: async () => { confirmations.push('custom'); return phase === 'respec' ? 'Yes' : undefined; },
+    custom: async () => undefined, // Real RPC custom widgets are unavailable; use the select fallback.
     pasteToEditor: no, setEditorText: no, getEditorText: () => '', editor: async () => undefined,
     addAutocompleteProvider: no, setEditorComponent: no, getEditorComponent: () => undefined, getAllThemes: () => [], getTheme: () => undefined,
     setTheme: () => ({ success: false, error: 'Headless fixture' }), getToolsExpanded: () => false, setToolsExpanded: no,
