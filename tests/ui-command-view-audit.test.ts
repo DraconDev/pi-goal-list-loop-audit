@@ -30,5 +30,7 @@ test("compact settling status reports archive debt instead of worker silence", a
 test("paused goal status includes its saved next action without inventing one", async () => {
  const { pi, ctx } = boot({ goal: seedGoal({ status: "paused", pauseKind: "blocked", pauseReason: "Verification failed", pauseSuggestedAction: "Resolve the failing check, then /goal resume" }) });
  await pi.command("goal", "status", ctx);
- assert.match(ctx.ui.notifies.map(n => n.message).join("\n"), /Next: Resolve the failing check, then \/goal resume/);
+ const text = ctx.ui.notifies.map(n => n.message).join("\n");
+ const action = /^.*\bnext:\s+(.+)$/im.exec(text)?.[1];
+ assert.equal(action, "Resolve the failing check, then /goal resume", "the next-action row preserves the operator's saved instruction");
 });

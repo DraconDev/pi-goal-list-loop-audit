@@ -65,6 +65,9 @@ for (const failedWrite of ['transaction', 'journal'] as const) {
     const second = { id: 'queue-second', objective: 'Write the second phase artifact', addedAt: first.addedAt, queueOrder: 2 };
     seedState(cwd, { goal: null, list: [first, second] });
     for (const item of [first, second]) assert.equal(writeQueueItemFile(cwd, item).wrote, true);
+    // Preserve the saved queue, without requiring the default carryover
+    // policy to write a separate snapshot before promotion is attempted.
+    fs.writeFileSync(path.join(cwd, '.pi-glla', 'settings.json'), JSON.stringify({ carryover: 'resume' }));
     const pi = new MockPi(); activate(pi.api);
     const ctx = makeMockCtx(cwd, { sessionManager: { name: 'promotion-refusal' } });
     await pi.fire('session_start', { reason: 'startup' }, ctx);
@@ -77,7 +80,7 @@ for (const failedWrite of ['transaction', 'journal'] as const) {
       if (failedWrite === 'transaction') {
         assert.equal(state.goal, null, 'no durable successor was admitted');
         assert.deepEqual(state.list?.map(item => item.id), [first.id, second.id]);
-        assert.ok(fs.existsSync(queueItemPath(cwd, first.id)), 'the unanointed item remains recoverable');
+        assert.ok(fs.existsSync(queueItemPath(cwd, first.id)), 'the unpromoted item remains recoverable');
       } else {
         assert.equal(state.goal?.objective, first.objective);
         assert.equal(readGoalStateTransaction(cwd)?.state.goal?.id, state.goal?.id, 'successor commit point landed');
@@ -92,6 +95,35 @@ for (const failedWrite of ['transaction', 'journal'] as const) {
     const saved = readState(cwd);
     assert.equal(saved.goal?.objective, failedWrite === 'journal' ? first.objective : undefined);
     assert.deepEqual(saved.list?.map(item => item.id), failedWrite === 'journal' ? [second.id] : [first.id, second.id]);
+  });
+}
+
+for (const command of ['pause', 'stop', 'finish', 'start Write another fixture']) {
+  test(`loop ${command} does not claim a transition when its journal refuses the write`, async () => {
+    const cwd = tmpCwd();
+    const previous = command.startsWith('start') ? seedLoop({ active: false, stopReason: 'stopped by user', target: 'Previous fixture' }) : undefined;
+    seedState(cwd, { goal: null, loop: previous });
+    const pi = new MockPi(); activate(pi.api);
+    const ctx = makeMockCtx(cwd, { sessionManager: { name: 'loop-transition-refusal' } });
+    await pi.fire('session_start', { reason: 'startup' }, ctx);
+    if (!previous) await pi.command('loop', 'start Write a fixture measure=none max=2', ctx);
+    const before = readState(cwd).loop;
+    const beforeLive = state.loop;
+    const ledger = path.join(cwd, '.pi-glla', 'active.jsonl');
+    fs.renameSync(ledger, `${ledger}.saved`);
+    fs.mkdirSync(ledger);
+    const noticesAt = ctx.ui.notifies.length;
+    try {
+      await pi.command('loop', command, ctx);
+      assert.equal(state.loop, beforeLive, 'a rejected write preserves the authoritative loop');
+      const notices = ctx.ui.notifies.slice(noticesAt).map(n => n.message).join('\n');
+      assert.doesNotMatch(notices, /Loop (?:started|paused|stopped after|finished \()/);
+      assert.match(notices, /could not be saved/i);
+    } finally {
+      fs.rmdirSync(ledger); fs.renameSync(`${ledger}.saved`, ledger);
+      await pi.fire('session_shutdown', { reason: 'test-end' }, ctx);
+    }
+    assert.deepEqual(readState(cwd).loop, before);
   });
 }
 

@@ -525,8 +525,10 @@ async function resolveDraftActivationConflict(ctx: ExtensionContext, incoming: O
     return updated ? "updated" : "cancelled";
   }
   for (const item of current) {
-    if (item.kind === "loop" && isLoopActive()) await cmdLoop("stop", ctx);
-    else if (item.kind !== "loop" && state.goal && ["active", "paused", "auditing"].includes(state.goal.status)) {
+    if (item.kind === "loop" && isLoopActive()) {
+      await cmdLoop("stop", ctx);
+      if (isLoopActive()) return "cancelled";
+    } else if (item.kind !== "loop" && state.goal && ["active", "paused", "auditing"].includes(state.goal.status)) {
       const replacedGoal = state.goal;
       const stopReason = `replaced by new ${incoming} objective`;
       const recap = compactTerminalCompletionSummary({

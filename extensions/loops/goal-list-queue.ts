@@ -1019,9 +1019,10 @@ function activateNextListItem(ctx: ExtensionContext, n = 1, opts?: { explicit?: 
     };
   }
   if (!setGoal(goal, ctx, "list-cascade")) {
-    // The queue item was removed before activation so its sidecar could not
-    // masquerade as waiting work. Restore both durable representations when
-    // the prior live objective could not be archived safely.
+    // setGoal publishes the successor in RAM only after its durable intent
+    // commits. A failed markdown/ledger projection after that point owes
+    // reconciliation, not another queue copy of the same work.
+    if (state.goal?.id === goal.id) return true; // do not eagerly dispatch a partial projection
     const restored = writeQueueItemFile(ctx.cwd, next);
     if (restored.failed) ctx.ui.notify("Could not restore the list sidecar after activation failed; fix disk access before retrying.", "warning");
     replaceState({ ...state, list: queue });

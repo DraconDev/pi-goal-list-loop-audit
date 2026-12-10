@@ -436,8 +436,7 @@ async function resolveGoalStartConflict(ctx: ExtensionContext, objective: string
   // The choice is still ledgered so forensics can trace the handoff.
   if (explicitReplace) {
     appendLedger(ctx.cwd, "objective_conflict_resolved", { incoming: "goal", choice: "replace", via: "start-explicit", current: current.map((item) => item.id) });
-    await stopConflictingLoops(ctx, current);
-    return true;
+    return stopConflictingLoops(ctx, current);
   }
   const choice = await chooseObjectiveConflict(ctx, "goal", objective, current);
   if (choice === "cancel") {
@@ -457,14 +456,17 @@ async function resolveGoalStartConflict(ctx: ExtensionContext, objective: string
   }
   // Replacement is explicit. Stop a loop first; setGoal archives a live
   // goal/list item before installing the new one.
-  await stopConflictingLoops(ctx, current);
-  return true;
+  return stopConflictingLoops(ctx, current);
 }
 
-async function stopConflictingLoops(ctx: ExtensionContext, current: LiveObjective[]): Promise<void> {
+async function stopConflictingLoops(ctx: ExtensionContext, current: LiveObjective[]): Promise<boolean> {
   for (const item of current) {
-    if (item.kind === "loop" && isLoopActive()) await cmdLoop("stop", ctx);
+    if (item.kind === "loop" && isLoopActive()) {
+      await cmdLoop("stop", ctx);
+      if (isLoopActive()) return false;
+    }
   }
+  return true;
 }
 
 // =================================================================
@@ -2172,8 +2174,10 @@ async function cmdList(args: string, ctx: ExtensionContext): Promise<void> {
           return;
         }
         for (const item of current) {
-          if (item.kind === "loop" && isLoopActive()) await cmdLoop("stop", ctx);
-          else if (item.kind !== "loop" && state.goal && ["active", "auditing"].includes(state.goal.status)) {
+          if (item.kind === "loop" && isLoopActive()) {
+            await cmdLoop("stop", ctx);
+            if (isLoopActive()) return;
+          } else if (item.kind !== "loop" && state.goal && ["active", "auditing"].includes(state.goal.status)) {
             const skippedGoal = state.goal;
             const skipReason = `skipped via /list next ${label !== "1" ? label : ""}`.trim();
             const skipRecap = compactTerminalCompletionSummary({

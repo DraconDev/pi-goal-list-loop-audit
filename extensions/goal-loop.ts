@@ -324,6 +324,7 @@ async function resolveLoopStartConflict(ctx: ExtensionContext, target: string): 
   for (const item of current) {
     if (item.kind === "loop" && isLoopActive()) {
       await cmdLoop("stop", ctx);
+      if (isLoopActive()) return false;
     } else if (item.kind !== "loop" && state.goal && ["active", "paused", "auditing"].includes(state.goal.status)) {
       const replacedGoal = state.goal;
       const stopReason = "replaced by new loop objective";
@@ -1378,8 +1379,7 @@ async function startLoopFromConfig(ctx: ExtensionContext, cfg: LoopConfig): Prom
   } // v0.28.14: surface/clear stale leftovers
   // Starting a loop is an objective boundary. Do this only after all refusal
   // gates pass so a failed start leaves the current activity evidence intact.
-  clearToolActivityState();
-  releaseContinuationDispatchStandDown();
+  const beforeAdmission = { ...state };
   replaceState({
     ...state,
     loop: {
@@ -1411,7 +1411,14 @@ async function startLoopFromConfig(ctx: ExtensionContext, cfg: LoopConfig): Prom
       iterMetrics: { fileWrites: 0, iterationStartAt: nowIso() },
     },
   });
-  persistState(ctx);
+  if (!persistState(ctx)) {
+    replaceState(beforeAdmission);
+    ctx.ui.notify("Loop start could not be saved. The new loop did not start. Fix .pi-glla storage and retry.", "warning");
+    await restoreOriginalBranch();
+    return false;
+  }
+  clearToolActivityState();
+  releaseContinuationDispatchStandDown();
   appendLedger(ctx.cwd, "loop_started", { target: cfg.target, measureCmd: cfg.measureCmd || "none", direction: cfg.direction ?? "none", baseline, branch: branchName, timeLimitHours: cfg.timeLimitHours, tokenBudget: cfg.tokenBudget, minimumIterationIntervalMs: cfg.minimumIterationIntervalMs });
   ctx.ui.notify(
     cfg.respecPhase === "draft"
@@ -1459,6 +1466,32 @@ function recheckProjectBlockers(ctx: ExtensionContext): void {
   }
 }
 
+/** Commit an operator hold/end before stopping timers, cancelling the
+ * verifier or letting a different objective acquire the loop slot. */
+function commitOperatorLoopEnd(ctx: ExtensionContext, stopReason: string, verb: string): boolean {
+  const loop = state.loop;
+  if (!loop) return false;
+  const recovery = state.mainModelRecovery;
+  const ownsRecovery = recovery?.kind === "loop";
+  state.loop = { ...loop, active: false, stopReason };
+  if (ownsRecovery) state.mainModelRecovery = undefined;
+  if (!persistState(ctx)) {
+    state.loop = loop;
+    state.mainModelRecovery = recovery;
+    ctx.ui.notify(`Loop ${verb} could not be saved. The previous state still applies. Fix .pi-glla storage and retry /loop ${verb}.`, "warning");
+    return false;
+  }
+  if (loop.builder) cancelRespecBuilderAudit(ctx.cwd, loop.startedAt);
+  clearLoopTimer();
+  clearToolActivityState();
+  if (ownsRecovery) {
+    clearMainModelRecoveryTimer();
+    flags.mainModelAbortForRecovery = false;
+    flags.continuationDispatchStoodDown = false;
+  }
+  return true;
+}
+
 async function cmdLoop(args: string, ctx: ExtensionContext): Promise<void> {
   const parts = args.trim().split(/\s+/);
   const sub = (parts[0] ?? "").toLowerCase();
@@ -1476,8 +1509,6 @@ async function cmdLoop(args: string, ctx: ExtensionContext): Promise<void> {
     releaseLoadHoldDurably(state, ctx, "loop-recheck");
     recheckProjectBlockers(ctx); return;
   }
-  if (["pause", "stop", "cancel"].includes(sub) && state.loop?.builder) cancelRespecBuilderAudit(ctx.cwd, state.loop.startedAt);
-
   if (!sub || sub === "resume") {
     releaseInitialSessionLoadBarrier();
     // v0.38.96 (field 2026-09-23): same release the held-loop path does
@@ -1779,19 +1810,8 @@ async function cmdLoop(args: string, ctx: ExtensionContext): Promise<void> {
       ctx.ui.notify("No loop to stop.", "info");
       return;
     }
-    clearLoopTimer();
-    clearToolActivityState();
-    if (state.mainModelRecovery?.kind === "loop") {
-      clearMainModelRecoveryTimer();
-      state.mainModelRecovery = undefined;
-      flags.mainModelAbortForRecovery = false;
-      flags.continuationDispatchStoodDown = false;
-    }
-    // A user stop is authoritative even when the loop was already held by a
-    // lifecycle marker. Do not let HELD_ON_RESTORE survive `/loop stop` and
-    // become an automatic successor resume later.
-    state.loop = { ...state.loop, active: false, stopReason: `stopped by user (/loop ${sub})` };
-    persistState(ctx);
+    // Replace even a held reason, only if the operator stop can be saved.
+    if (!commitOperatorLoopEnd(ctx, `stopped by user (/loop ${sub})`, sub)) return;
     const stopGeneration = flags.sessionGeneration;
     if (await finishLoopGit(ctx, state.loop)) {
       announceQueuedListAfterLoopEnd(ctx);
@@ -1825,16 +1845,7 @@ async function cmdLoop(args: string, ctx: ExtensionContext): Promise<void> {
       ctx.ui.notify(`Loop is not active (${state.loop.stopReason ?? "held"}). Use /loop resume to continue, or /loop status to inspect.`, "info");
       return;
     }
-    clearLoopTimer();
-    clearToolActivityState();
-    if (state.mainModelRecovery?.kind === "loop") {
-      clearMainModelRecoveryTimer();
-      state.mainModelRecovery = undefined;
-      flags.mainModelAbortForRecovery = false;
-      flags.continuationDispatchStoodDown = false;
-    }
-    state.loop = { ...state.loop, active: false, stopReason: "paused by user (/loop pause)" };
-    persistState(ctx);
+    if (!commitOperatorLoopEnd(ctx, "paused by user (/loop pause)", sub)) return;
     appendLedger(ctx.cwd, "loop_paused", { reason: "user", iterations: state.loop.iteration, best: state.loop.bestValue });
     ctx.ui.notify(
       `Loop paused after ${state.loop.iteration} iterations. Best: ${state.loop.bestValue ?? "n/a"}.\nUse /loop resume to continue.`,
@@ -1855,17 +1866,8 @@ async function cmdLoop(args: string, ctx: ExtensionContext): Promise<void> {
       ctx.ui.notify("No loop to finish.", "info");
       return;
     }
-    clearLoopTimer();
-    clearToolActivityState();
-    if (state.mainModelRecovery?.kind === "loop") {
-      clearMainModelRecoveryTimer();
-      state.mainModelRecovery = undefined;
-      flags.mainModelAbortForRecovery = false;
-      flags.continuationDispatchStoodDown = false;
-    }
     const reason = loopFinishStopReason(rest);
-    state.loop = { ...state.loop, active: false, stopReason: reason };
-    persistState(ctx);
+    if (!commitOperatorLoopEnd(ctx, reason, sub)) return;
     const finishGeneration = flags.sessionGeneration;
     if (await finishLoopGit(ctx, state.loop)) {
       announceQueuedListAfterLoopEnd(ctx);
