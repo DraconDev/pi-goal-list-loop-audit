@@ -1,7 +1,7 @@
 import { safeDiagnostic } from "./safe-diagnostic.js";
 import { nextInfrastructureRetry, infrastructureRetryDelay } from "./infrastructure-retry.js";
 import { randomUUID, createHash } from "node:crypto";
-import { mkdir } from "node:fs/promises";
+import { mkdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { homedir } from "node:os";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -9,12 +9,12 @@ import { Type } from "typebox";
 import { Box, Text } from "@earendil-works/pi-tui";
 import { state, replaceState } from "./goal-state.js";
 import { appendLedger, nowIso, archiveDir, supervisorPaused } from "./goal-loop-core.js";
-import { persistApprovalRender, replayUndeliveredApprovalRenders } from "./approval-render-store.js";
+import { persistApprovalRender, projectRenderId, replayUndeliveredApprovalRenders } from "./approval-render-store.js";
 import { loadSettings } from "./goal-settings.js";
 import type { LoopState } from "./goal-loop-forever.js";
 import { dispatchAuditorAllowedExtensions } from "./auditor-extensions.js";
 import { resolveCandidateThinkingLevel } from "./auditor-thinking.js";
-import { runDetachedGoalCompletionAuditor, runAuditorFallbackWithPolicy, readCompletedCompletionAudit, newDetachedAuditJobAttemptId, writeAtomicJson, auditorResultFailureClass, effectiveToolTimeoutMs, DEFAULT_AUDITOR_TOOL_TIMEOUT_MS, type AuditorProcessRuntime } from "./goal-loop-auditor-process.js";
+import { runDetachedGoalCompletionAuditor, runAuditorFallbackWithPolicy, readCompletedCompletionAudit, newDetachedAuditJobAttemptId, auditorResultFailureClass, effectiveToolTimeoutMs, DEFAULT_AUDITOR_TOOL_TIMEOUT_MS, type AuditorProcessRuntime } from "./goal-loop-auditor-process.js";
 import { startRespecAuditLive, respecAuditLiveScope, getRespecAuditLive, respecCompletionSummary, respecBlockerActions } from "./respec-builder-ui.js";
 import { respecIncrementAuditGoal } from "./respec-builder-audit.js";
 import { adoptRespecRequirements, beginRespecAudit, blockRespecRequirement, replanRespecWork, unblockRespecRequirement, refineRespecRequirements, claimRespecTask, planRespecIncrement, settleRespecAudit, type RespecBuilderState } from "./respec-builder.js";
@@ -214,20 +214,28 @@ export async function runRespecBuilderAudit(ctx: ExtensionContext): Promise<void
     if (controller.signal.aborted || !liveCtx || current?.startedAt !== loop.startedAt || !current.active || current.builder !== builder) return;
     if (!result.error && !result.approved && !result.disapproved && !result.impossible) result = { ...result, error: "Auditor produced no verdict" };
     if (result.error) { retryInfrastructure(liveCtx, result.error, auditorResultFailureClass(result)); return; }
-    const next = settleRespecAudit(builder, builder.audit!.attemptId, result);
+    const attemptId = builder.audit!.attemptId;
+    const next = settleRespecAudit(builder, attemptId, result);
     const archive = respecProjectArchivePath(liveCtx.cwd, loop.startedAt, next.revision);
     const summary = next.phase === "complete" ? respecCompletionSummary(next, archive) : undefined;
-    if (next.phase === "complete") {
-      await mkdir(archiveDir(liveCtx.cwd), { recursive: true });
-      await writeAtomicJson(respecProjectArchivePath(liveCtx.cwd, loop.startedAt, next.revision), { kind: "respec-project", startedAt: loop.startedAt, completedAt: nowIso(), builder: next, completionSummary: summary });
-      // Archival yields: a concurrent stop/refinement must still own state.
-      if (!host.context(liveCtx) || state.loop?.builder !== builder || !state.loop.active) return;
+    if (summary) {
+      // No lifecycle interleaving between the verdict fence above and the
+      // archive/state transaction. The archive (like a goal archive intent)
+      // is not permission to emit a terminal receipt without the state append.
+      mkdirSync(archiveDir(liveCtx.cwd), { recursive: true });
+      const temp = `${archive}.${randomUUID()}.tmp`;
+      try {
+        writeFileSync(temp, `${JSON.stringify({ kind: "respec-project", startedAt: loop.startedAt, completedAt: nowIso(), builder: next, completionSummary: summary })}\n`, { encoding: "utf8", mode: 0o600, flag: "wx" });
+        renameSync(temp, archive);
+      } finally { try { unlinkSync(temp); } catch { /* renamed or write failed */ } }
+      if (!persistApprovalRender(liveCtx.cwd, {
+        goalId: projectRenderId(current)!, objective: next.vision, chatLines: summary.split("\n"), projectCompletionAttempt: attemptId,
+      })) throw new Error("Project summary outbox could not be persisted");
     }
-    if (summary && !persistApprovalRender(liveCtx.cwd, {
-      goalId: `respec:${next.projectId ?? loop.startedAt}:${next.revision}`,
-      objective: next.vision, chatLines: summary.split("\n"),
-    })) throw new Error("Project summary outbox could not be persisted");
-    if (!commit(liveCtx, builder, next, summary)) return;
+    if (!commit(liveCtx, builder, next, summary)) {
+      retryInfrastructure(liveCtx, "Project audit settlement could not persist the new project state", "transport");
+      return;
+    }
     {
       const verified = next.history?.at(-1)?.outcome === "approved";
       liveCtx.ui.notify(next.phase === "complete" ? "Project complete — every intended requirement was independently verified." : verified ? "Increment verified — replanning the remaining project requirements." : "Increment needs work — audit findings carry into replanning.", next.phase === "replanning" && !verified ? "warning" : "info");
@@ -257,13 +265,17 @@ export function replayRespecCompletionSummary(ctx: ExtensionContext): void {
   const loop = state.loop, builder = loop?.builder;
   // Migrate completed projects written before the shared outbox was used.
   if (builder?.phase === "complete" && !builder.summaryDeliveredAt && loop?.completionSummary) {
-    if (!persistApprovalRender(ctx.cwd, { goalId: `respec:${builder.projectId ?? loop.startedAt}:${builder.revision}`, objective: builder.vision, chatLines: loop.completionSummary.split("\n") })) return;
+    const last = builder.history?.at(-1);
+    if (!persistApprovalRender(ctx.cwd, {
+      goalId: projectRenderId(loop)!, objective: builder.vision, chatLines: loop.completionSummary.split("\n"),
+      ...(last?.outcome === "approved" && last.attemptId ? { projectCompletionAttempt: last.attemptId } : {}),
+    })) return;
   }
   replayUndeliveredApprovalRenders(ctx, entry => {
     if (!entry.goalId.startsWith("respec:") || !host.context(ctx)) return false;
     if (!host.completed!(ctx, entry.goalId, entry.chatLines.join("\n"))) return false;
     const current = state.loop, completed = current?.builder;
-    if (completed?.phase === "complete" && entry.goalId === `respec:${completed.projectId ?? current!.startedAt}:${completed.revision}`) {
+    if (current && completed?.phase === "complete" && entry.goalId === projectRenderId(current)) {
       commit(ctx, completed, { ...completed, summaryDeliveredAt: nowIso() });
     }
     return true;

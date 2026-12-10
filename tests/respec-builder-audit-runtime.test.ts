@@ -375,10 +375,14 @@ test("a project completion receipt cannot escape an uncommitted terminal state",
 
     const jobs = path.join(f.cwd, ".pi-glla", "audit-jobs");
     const approvedJobs = fs.readdirSync(jobs);
+    assert.equal(approvedJobs.length, 1);
+    assert.ok(fs.existsSync(path.join(jobs, approvedJobs[0]!, "result.json")));
     delete env.FAIL_TERMINAL_COMMIT;
     fs.unlinkSync(f.file); // Recovery must consume the signed saved verdict.
     replaceState(readState(f.cwd)); // Fresh projection after the failed commit.
-    await runRespecBuilderAudit(f.ctx);
+    const due = state.loop!.builder!.audit!.infrastructureRetry!.nextRetryAt;
+    const restoreClock = __testOnlyRespecAuditorRuntime({ auditNow: () => due });
+    try { await runRespecBuilderAudit(f.ctx); } finally { restoreClock(); }
     assert.equal(readState(f.cwd).loop!.builder!.phase, "complete");
     assert.deepEqual(fs.readdirSync(jobs), approvedJobs);
     replayRespecCompletionSummary(f.ctx);

@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { appendLedger, ensureDirs, nowIso, piGlaDir, runPersistStep } from "./goal-loop-core.js";
+import { appendLedger, ensureDirs, nowIso, piGlaDir, readState, runPersistStep, scanLedgerRecordsSince, type State } from "./goal-loop-core.js";
 import { stateRootPending, withStateRootSnapshot } from "./glla-state-root.js";
 import { withOwnerMutation } from "./owner-file-protocol.js";
 import { MAX_RENDER_CHAT_LINES, MAX_RENDER_LINE_CHARS } from "./terminal-summary-limits.js";
@@ -14,6 +14,19 @@ export interface PendingApprovalRender {
   chatLines: string[];
   createdAt: string;
   deliveredAt?: string;
+  /** A staged project receipt is not eligible until its exact approval is journaled as terminal. */
+  projectCompletionAttempt?: string;
+}
+
+export function projectRenderId(loop: NonNullable<State["loop"]>): string | undefined {
+  const builder = loop.builder;
+  return builder ? `respec:${builder.projectId ?? loop.startedAt}:${builder.revision}` : undefined;
+}
+
+function projectRenderMatches(entry: PendingApprovalRender, loop: State["loop"]): boolean {
+  if (!loop || projectRenderId(loop) !== entry.goalId || loop.active || loop.builder?.phase !== "complete") return false;
+  const last = loop.builder.history?.at(-1);
+  return last?.outcome === "approved" && last.attemptId === entry.projectCompletionAttempt;
 }
 
 /** Cap: the sidecar is a spillway, not a log. Delivered renders are kept
@@ -38,7 +51,9 @@ function isValidRender(entry: unknown): entry is PendingApprovalRender {
     && Array.isArray(e.chatLines)
     && e.chatLines.every((line) => typeof line === "string")
     && typeof e.createdAt === "string"
-    && (e.deliveredAt === undefined || typeof e.deliveredAt === "string");
+    && (e.deliveredAt === undefined || typeof e.deliveredAt === "string")
+    && (e.projectCompletionAttempt === undefined || (typeof e.projectCompletionAttempt === "string"
+      && e.projectCompletionAttempt.length > 0 && e.goalId.startsWith("respec:")));
 }
 
 /** null means an existing store could not be recovered. Only ENOENT is
@@ -128,7 +143,7 @@ function mutateRenders(cwd: string, action: (current: PendingApprovalRender[]) =
 }
 
 function renderIdentity(entry: PendingApprovalRender): string {
-  return JSON.stringify([entry.goalId, entry.createdAt, entry.objective, entry.chatLines]);
+  return JSON.stringify([entry.goalId, entry.createdAt, entry.objective, entry.chatLines, entry.projectCompletionAttempt]);
 }
 const inFlightRenders = new Map<string, Set<string>>();
 
@@ -137,6 +152,7 @@ export function persistApprovalRender(cwd: string, render: {
   goalId: string;
   objective: string;
   chatLines: string[];
+  projectCompletionAttempt?: string;
 }): boolean {
   return withStateRootSnapshot(() => mutateRenders(cwd, existing => {
     const at = nowIso();
@@ -151,7 +167,8 @@ export function persistApprovalRender(cwd: string, render: {
     // not double-notify) — but a re-approval carries new verdict lines, and
     // dropping those silently hid an archive-failure retry's chat summary
     // while the caller believed it queued. Content, not goalId, decides.
-    if (existing.some((entry) => !entry.deliveredAt && entry.goalId === render.goalId)) return true;
+    if (existing.some((entry) => !entry.deliveredAt && entry.goalId === render.goalId
+      && entry.projectCompletionAttempt === render.projectCompletionAttempt)) return true;
     const sameLines = (a: string[], b: string[]): boolean =>
       a.length === b.length && a.every((line, i) => line === b[i]);
     if (existing.some((entry) =>
@@ -163,6 +180,7 @@ export function persistApprovalRender(cwd: string, render: {
       objective: [...render.objective].slice(0, 300).join(""),
       chatLines: incomingLines,
       createdAt: at,
+      ...(render.projectCompletionAttempt ? { projectCompletionAttempt: render.projectCompletionAttempt } : {}),
     };
     // The cap trims DELIVERED history only: undelivered renders are never
     // dropped (each is ~1KB and any user command replays them, so the
@@ -194,10 +212,34 @@ export function replayUndeliveredApprovalRenders(
     if (stateRootPending()) return 0;
     const renders = readRenders(ctx.cwd);
     if (renders === null || renders.length === 0) return 0;
+    const selected = (e: PendingApprovalRender) => !e.deliveredAt && (!onlyGoalId || e.goalId === onlyGoalId);
+    const staged = renders.filter(e => selected(e) && e.projectCompletionAttempt);
+    const committed = new Set<string>();
+    if (staged.length) {
+      try {
+        const loop = readState(ctx.cwd).loop;
+        for (const entry of staged) if (projectRenderMatches(entry, loop)) committed.add(renderIdentity(entry));
+        // A new project may already own the live slot. Retain eligible old
+        // receipts by checking the persisted transition, not the archive
+        // file (which can exist before a successful state append).
+        const currentId = loop && projectRenderId(loop);
+        const historical = staged.filter(e => e.goalId !== currentId);
+        if (historical.length) {
+          const floor = Math.min(...historical.map(e => Date.parse(e.createdAt) || 0));
+          scanLedgerRecordsSince(ctx.cwd, floor, record => {
+            if (record.type !== "state") return;
+            for (const entry of historical) {
+              if (projectRenderMatches(entry, record.value?.loop)) committed.add(renderIdentity(entry));
+            }
+          });
+        }
+      } catch { /* Without durable evidence the staged receipt remains held. */ }
+    }
     const file = approvalRenderStorePath(ctx.cwd);
     const inFlight = inFlightRenders.get(file) ?? new Set<string>();
     inFlightRenders.set(file, inFlight);
-    const inScope = (e: PendingApprovalRender) => !e.deliveredAt && (!onlyGoalId || e.goalId === onlyGoalId);
+    const inScope = (e: PendingApprovalRender) => selected(e)
+      && (!e.projectCompletionAttempt || committed.has(renderIdentity(e)));
     const pending = renders.filter(e => inScope(e) && !inFlight.has(renderIdentity(e))).slice(0, MAX_REPLAY_PER_CONTACT);
     const attempted = new Set<string>();
     let replayed = 0;
