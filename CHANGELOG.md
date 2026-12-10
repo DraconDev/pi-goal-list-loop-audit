@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- **Relicensed from AGPL-3.0-only to MIT.** The package is now distributed under the MIT License (see `LICENSE`) to remove adoption friction for users and organizations whose policies reject AGPL. Versions released up to 0.41.3 remain under AGPL-3.0-only; the MIT terms apply from the next release onward.
+## 0.41.4 — relicensed from AGPL-3.0-only to MIT (2026-12-10)
+
+- **Relicensed from AGPL-3.0-only to MIT.** The package is now distributed under the MIT License (see `LICENSE`) to remove adoption friction for users and organizations whose policies reject AGPL. Versions released up to 0.41.3 remain under AGPL-3.0-only; the MIT terms apply from this release onward.
 
 ## 0.41.3 — systematic completion-audit rework and recovery (2026-12-08)
 
