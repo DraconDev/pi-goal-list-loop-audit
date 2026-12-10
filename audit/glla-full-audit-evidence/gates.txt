@@ -88,3 +88,16 @@ Successor/pause/finish and persistence subset, exit 0:
  33 pass
  0 fail
 Ran 33 tests across 4 files. [2.04s]
+
+Final stable release check (final source, exit 0):
+(skip) commit survives the auto-committer daemon (item 32, env-gated watched repo)
+(skip) commit survives the auto-committer daemon (item 32, env-gated watched repo)
+ 4799 pass
+ 0 fail
+Ran 4800 tests across 505 files. [1207.05s]
+OK: -e <resolved-path> registered 1 glla-auditor-fixture models offline (PI_OFFLINE=1)
+OK: no temporary extension install directory created
+npm notice total files: 217
+OK: packed launcher loaded and worker completed its bounded RPC probe (challenge confirmed)
+OK: packed glla-delegate skill loads with zero diagnostics
+OK: installed and imported pi-goal-list-loop-audit@0.41.4 from its packed tarball

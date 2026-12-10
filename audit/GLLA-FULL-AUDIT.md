@@ -71,6 +71,6 @@ With Bun 1.3.14 first on `PATH`, `timeout -k 20 2700 npm run release:check` exec
 | Focused lifecycle, auth, persistence, consent and operator tests | 188 passed, 0 failed across 18 files. The final operator-transition, successor and persistence subset also passed: 33 across four files. |
 | Additional fixture: `node scripts/verify-isolated-recovery.mjs` | Baseline and final: 1 primary request, expected 11; confirmed fallback checkpoint; exit 1 in both. Not a release component. |
 | `npm run test:jiti`, `npm run test:auditor-extensions`, `npm run check:inventory`, `npm run check:names`, `npm pack --dry-run`, `node scripts/release-pack-smoke.mjs` | Each observed exit 0; they are rerun automatically if the final release runner reaches them. |
-| Final `npm run release:check` | Pending final runner result. |
+| Final `npm run release:check` | Exit 0: 4,799 passed, 1 existing opt-in skip, 0 failed across 505 files; offline auditor, inventory, names, pack dry-run and installed-package smoke also passed. |
 
 The existing test for an actual watched auto-committer repository is opt-in. It was not enabled against a live repository. No gate counts above imply a publish or changes to upstream software, live settings, or other projects.
