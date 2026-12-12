@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.41.6 — durable command saves and safer terminal cleanup (2026-12-12)
+
 - Supervisor, wipe, queue and loop refinement commands now report refused journal writes and restore prior state. Queue cleanup retains sidecar backups until the save succeeds.
 - Branch-mode terminal cleanup preserves tracked edits made after the final status check.
 - The private-name check catches hyphenated names before punctuation and file extensions and blocks incomplete Git comparisons. Push and pull request checks run fast and slow suites separately before package verification.
