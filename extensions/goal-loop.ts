@@ -1203,7 +1203,9 @@ async function finishLoopGit(ctx: ExtensionContext, loop: LoopState): Promise<bo
   if (!(await commitPendingTerminalWork(ctx, loop))) return true;
   const current = freshCtxForGeneration(generation);
   if (!current || await parkLoopOnWrongBranch(current, loop, "terminal checkout")) return true;
-  ctx = current;
+  const beforeCheckout = freshCtxForGeneration(generation);
+  if (!beforeCheckout) return true;
+  ctx = beforeCheckout;
   if (loop.originalBranch) {
     const checkout = await runGit(ctx, ["checkout", loop.originalBranch]);
     if (!checkout.ok) {

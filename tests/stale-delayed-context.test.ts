@@ -106,7 +106,7 @@ test("v0.34.20: loop measurement and branch cleanup rebind after async work", ()
   assert.match(tick, /if \(await finishLoopGit\(ctx, loop\)\) return;\n\s*if \(!rebindLoop\(\)\) return;/);
   assert.doesNotMatch(tick, /await runMeasure\(ctx, loop\.measureCmd!\);\n  if \(!rebind\(\)\) return;/);
   // v0.35.4: branch=1 terminal stops must not erase the final iteration's
-  // work (finishLoopGit resets --hard), and flat/null measures are not
+  // work, and flat/null measures are not
   // regressions (v0.29.10/E5) — only worse-than-best values hard-reset.
   // v0.38.104: the commit helper moved to MODULE scope so the two
   // out-of-tick terminal routes (/loop stop, /loop finish, /glla wipe) commit
@@ -115,10 +115,10 @@ test("v0.34.20: loop measurement and branch cleanup rebind after async work", ()
   assert.match(tick, /} else if \(value !== null && value !== loop\.bestValue\) \{/);
   assert.match(tick, /if \(!await commitTerminalWork\(\)\) return;\n    if \(await finishLoopGit\(ctx, loop\)\) return;/);
   const finish = between(LOOP, "async function finishLoopGit", "interface LoopConfig");
-  // The choke point: finishLoopGit commits before its destructive reset, so
-  // every terminal route is covered by construction.
+  // Rebind after the terminal branch check before switching back.
   assert.match(finish, /if \(!\(await commitPendingTerminalWork\(ctx, loop\)\)\) return true;/);
-  assert.match(finish, /const afterReset = freshCtxForGeneration\(generation\)/);
+  assert.doesNotMatch(finish, /"reset", "--hard"/);
+  assert.match(finish, /const beforeCheckout = freshCtxForGeneration\(generation\)/);
   assert.match(finish, /const afterCheckout = freshCtxForGeneration\(generation\)/);
   assert.match(GOAL, /let completionAuditGeneration: number \| null = null/);
   assert.match(GOAL, /function ownsDetachedAudit\(generation: number, goalId: string, attemptId: string\)/);
