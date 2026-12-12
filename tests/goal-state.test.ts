@@ -69,7 +69,7 @@ test("replaceState is used at the moved wholesale sites", () => {
   // goal-commands.ts — the primitive requirement travels with them.
   // v0.35.30: the wipe site also clears lastOutcome (clean slate means
   // the terminal-outcome retention line goes too).
-  for (const needle of ["replaceState({ ...state, list: [] });", "replaceState({ ...state, goal: null, lastOutcome: undefined });"]) {
+  for (const needle of ["replaceState({ ...state, list: [] });", "replaceState({ ...state, goal: null, lastOutcome: undefined, mainModelRecovery: undefined, list: [] });"]) {
     assert.ok(CMDS_SRC.includes(needle), `expected in goal-commands.ts: ${needle}`);
   }
 });
