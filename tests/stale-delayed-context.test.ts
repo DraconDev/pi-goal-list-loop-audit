@@ -118,7 +118,7 @@ test("v0.34.20: loop measurement and branch cleanup rebind after async work", ()
   // Rebind after the terminal branch check before switching back.
   assert.match(finish, /if \(!\(await commitPendingTerminalWork\(ctx, loop\)\)\) return true;/);
   assert.doesNotMatch(finish, /"reset", "--hard"/);
-  assert.match(finish, /const beforeCheckout = freshCtxForGeneration\(generation\)/);
+  assert.match(finish, /const current = freshCtxForGeneration\(generation\)/);
   assert.match(finish, /const afterCheckout = freshCtxForGeneration\(generation\)/);
   assert.match(GOAL, /let completionAuditGeneration: number \| null = null/);
   assert.match(GOAL, /function ownsDetachedAudit\(generation: number, goalId: string, attemptId: string\)/);
