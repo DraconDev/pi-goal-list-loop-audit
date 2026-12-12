@@ -34,7 +34,7 @@
 ## Versions and shipped content
 
 [CHANGELOG.md](../CHANGELOG.md) records the full release history from
-v0.1.0-alpha.1 (2026-07-19) through the v0.41.5 notes (2026-12-10), including
+v0.1.0-alpha.1 (2026-07-19) through the v0.41.6 notes (2026-12-12), including
 safer loop transitions and list recovery, clearer blocker cards, systematic
 completion-audit rework packets, typed provider recovery, and relicensing from
 AGPL-3.0-only to MIT. The history covers an audit
