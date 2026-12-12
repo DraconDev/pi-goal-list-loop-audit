@@ -1133,9 +1133,9 @@ export function announceQueuedListAfterLoopEnd(ctx: ExtensionContext): void {
 
 /** v0.35.4 / v0.38.104: a terminal stop never destroys the last iteration's
  * work. The continue-gate means plateau/bounds/stuck stops skip the commit,
- * and finishLoopGit's unconditional `reset --hard` would then erase the
- * final iteration — including an IMPROVING one stopped by maxIterations, or
- * the iteration still in flight when the user typed `/loop stop`.
+ * and terminal cleanup could then erase the final iteration — including an
+ * IMPROVING one stopped by maxIterations, or the iteration still in flight
+ * when the user typed `/loop stop`.
  *
  * Module scope, not a tick closure: `/loop stop`, `/loop finish` and
  * `/glla wipe` all reach finishLoopGit WITHOUT going through runLoopTick, so
