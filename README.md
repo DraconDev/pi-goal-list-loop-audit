@@ -361,7 +361,7 @@ tools or a second orchestrator for the same session. See
 
 ## Contributing and release checks
 
-Development needs Node 22.19+, Bun and the declared development dependencies:
+Development needs Node 22.19+, Bun 1.3.14 or newer, and the declared development dependencies:
 
 ```bash
 npm install
@@ -374,6 +374,9 @@ npm run release:check
 `npm run test:changed` git-affected tests through the hardened runner, and
 `npm run test:all` the full suite plus supporting checks. The release gate also
 checks generated inventory, dry-run packing and the installed tarball.
+Push and pull-request CI runs the fast and slow sets separately, then runs the
+type, inventory, name and packed-artifact checks. The full `release:check`
+contract remains required before publishing a tagged release.
 
 The package ships extensions, skills, prompts, schemas, scripts, docs, examples,
 media and top-level user documentation. The full test suite remains
