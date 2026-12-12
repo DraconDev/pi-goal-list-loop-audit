@@ -60,7 +60,7 @@ function makeRepo({ denylist = true, hashed = false, changelog = "", files = {} 
     fs.mkdirSync(path.join(root, "scripts"), { recursive: true });
     fs.writeFileSync(
       path.join(root, "scripts", "no-project-names.denylist.json"),
-      JSON.stringify({ salt: "glla-no-project-names-v1", denied: ["acmecorp", "widgetworks"].map((n) => hashName(n)) }, null, 2),
+      JSON.stringify({ salt: "glla-no-project-names-v1", denied: ["acmecorp", "widgetworks", "sample-fixture"].map((n) => hashName(n)) }, null, 2),
     );
   }
   for (const [rel, text] of Object.entries(files)) {
@@ -272,4 +272,26 @@ test("this test file and the gate script name no real project", () => {
     assert.equal(self.includes(name.toLowerCase()), false, `this test file must not name ${name}`);
     assert.equal(script.includes(name.toLowerCase()), false, `the gate script must not name ${name}`);
   }
+});
+
+test("hashed names survive punctuation and file extensions without echoing matches", () => {
+  const { root } = makeRepo({ denylist: false, hashed: true, files: { "docs/example.md": "" } });
+  for (const word of ["Sample-Fixture.", "sample-fixture.ts", "sample-fixture.test.ts"]) {
+    fs.writeFileSync(path.join(root, "docs/example.md"), word);
+    const result = run(root, ["--verbose"]);
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /matches a watched name/);
+    assert.doesNotMatch(result.stdout + result.stderr, /sample-fixture/i);
+  }
+});
+
+test("a large diff is fully scanned and a failed comparison blocks the gate", () => {
+  const { root, git } = makeRepo({ denylist: false, hashed: true, files: { "docs/example.md": "" } });
+  fs.writeFileSync(path.join(root, "docs/example.md"), "x".repeat(1_100_000) + "\nsample-fixture\n");
+  const result = run(root);
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /matches a watched name/);
+  assert.equal(run(root, ["--base", "missing-reference"]).code, 2);
+  git("tag", "-d", "v1.0.0");
+  assert.equal(run(root).code, 2);
 });

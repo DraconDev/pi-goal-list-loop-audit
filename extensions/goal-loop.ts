@@ -312,8 +312,13 @@ async function resolveLoopStartConflict(ctx: ExtensionContext, target: string): 
   }
   if (choice === "update") {
     if (current.length === 1 && current[0]!.kind === "loop" && state.loop?.active) {
-      state.loop = { ...state.loop, refineHint: target };
-      persistState(ctx);
+      const previous = state.loop;
+      state.loop = { ...previous, refineHint: target };
+      if (!persistState(ctx)) {
+        state.loop = previous;
+        ctx.ui.notify("Loop refinement could not be saved. Check storage and retry.", "warning");
+        return false;
+      }
       appendLedger(ctx.cwd, "loop_refine_hint", { iteration: state.loop.iteration, hint: target.slice(0, 300), via: "active-start-conflict" });
       ctx.ui.notify("Update selected — the current loop will use this refinement hint; no second loop was started.", "info");
     } else {
@@ -1192,28 +1197,13 @@ async function finishLoopGit(ctx: ExtensionContext, loop: LoopState): Promise<bo
   if (!loop.branchName) return false;
   const generation = flags.sessionGeneration;
   if (await parkLoopOnWrongBranch(ctx, loop, "finish")) return true;
-  // v0.38.104: the single choke point. Every terminal route — the tick's own
-  // stops, `/loop stop`, `/loop finish`, `/glla wipe` — commits the pending
-  // diff here, so the `reset --hard` below can only ever discard what git
-  // already recorded. A parked commit (git failure, HEAD moved, or a tick
-  // that lost its loop) returns true: finish without the destructive reset.
+  // A writer can edit tracked files immediately after status or commit.
+  // Never reset terminal work. Ordinary checkout preserves compatible edits
+  // and refuses a conflicting switch, leaving the scratch branch intact.
   if (!(await commitPendingTerminalWork(ctx, loop))) return true;
-  // Uncommitted remnants (final stalled iterations were reset already, but be safe).
-  const reset = await runGit(ctx, ["reset", "--hard", "HEAD"]);
-  if (!reset.ok) {
-    const reason = `git reset failed during loop finish — terminal work remains on ${loop.branchName}: ${(reset.stderr || "unknown git error").replace(/\s+/g, " ").trim().slice(0, 160)}`;
-    loop.active = false;
-    loop.stopReason = reason;
-    clearToolActivityState();
-    persistState(ctx);
-    appendLedger(ctx.cwd, "loop_git_finish_failed", { action: "reset", branch: loop.branchName, iteration: loop.iteration, error: reason });
-    ctx.ui.notify(`Loop parked: ${reason}. Checkout was not attempted; inspect the branch manually.`, "warning");
-    notifyExternal(ctx, `Loop parked after reset failed; terminal work remains on ${loop.branchName}.`);
-    return true;
-  }
-  const afterReset = freshCtxForGeneration(generation);
-  if (!afterReset) return true;
-  ctx = afterReset;
+  const current = freshCtxForGeneration(generation);
+  if (!current || await parkLoopOnWrongBranch(current, loop, "terminal checkout")) return true;
+  ctx = current;
   if (loop.originalBranch) {
     const checkout = await runGit(ctx, ["checkout", loop.originalBranch]);
     if (!checkout.ok) {
@@ -1791,8 +1781,13 @@ async function cmdLoop(args: string, ctx: ExtensionContext): Promise<void> {
       ctx.ui.notify("Usage: /loop refine <what the spec should capture better> — the suggestion rides the next iteration's prompt; the agent proposes via propose_loop_refine and you confirm.", "info");
       return;
     }
+    const previousHint = stored.refineHint;
     state.loop!.refineHint = hint.slice(0, 300);
-    persistState(ctx);
+    if (!persistState(ctx)) {
+      stored.refineHint = previousHint;
+      ctx.ui.notify("Loop refinement could not be saved. Check storage and retry.", "warning");
+      return;
+    }
     appendLedger(ctx.cwd, "loop_refine_hint", { iteration: state.loop!.iteration, hint: state.loop!.refineHint });
     if (!stored.active) {
       // Refine-and-resume (owner choice): the hint is queued first, then

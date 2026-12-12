@@ -177,31 +177,35 @@ test("terminal commit failure preserves the uncommitted iteration and skips dest
   }
 });
 
-test("reset failure during finish keeps the terminal branch and never attempts checkout", async () => {
+test("terminal cleanup preserves tracked edits arriving after status", async () => {
   const cwd = tmpCwd();
-  fs.writeFileSync(path.join(cwd, "seed.txt"), "seed\n");
+  const file = path.join(cwd, "seed.txt");
+  fs.writeFileSync(file, "seed");
+  fs.writeFileSync(path.join(cwd, ".gitignore"), ".pi-glla/\n");
   git(cwd, "init", "-b", "main");
-  git(cwd, "config", "user.name", "Audit Test");
-  git(cwd, "config", "user.email", "audit@example.test");
-  git(cwd, "add", "seed.txt");
-  git(cwd, "commit", "-m", "init");
-  const branch = "pi-glla-loop/reset-fail";
+  git(cwd, "config", "user.name", "Test");
+  git(cwd, "config", "user.email", "test@example.test");
+  git(cwd, "add", "seed.txt", ".gitignore");
+  git(cwd, "commit", "-m", "initial");
+  const branch = "pi-glla-loop/tmp";
   git(cwd, "checkout", "-b", branch);
   seedState(cwd, { loop: seedLoop({ branchName: branch, originalBranch: "main" }) });
   const calls: string[][] = [];
+  let injected = false;
   pi.execHandler = (cmd, args, opts) => {
-    calls.push([cmd, ...args]);
-    if (cmd === "git" && args[0] === "reset") return { code: 1, stdout: "", stderr: "injected reset failure" };
-    return realGitExec(cwd, calls)(cmd, args, opts);
+    const result = realGitExec(cwd, calls)(cmd, args, opts);
+    if (!injected && cmd === "git" && args[0] === "status" && !result.stdout.trim()) {
+      fs.writeFileSync(file, "late edit");
+      injected = true;
+    }
+    return result;
   };
   const ctx = await boot(cwd);
   try {
     await pi.command("loop", "stop", ctx);
-    const loop = readState(cwd).loop as { active: boolean; stopReason?: string };
-    assert.equal(loop.active, false);
-    assert.match(loop.stopReason ?? "", /git reset failed/i);
-    assert.ok(!calls.some(([cmd, ...args]) => cmd === "git" && args[0] === "checkout"));
-    assert.equal(git(cwd, "branch", "--show-current"), branch);
+    assert.ok(injected);
+    assert.ok(!calls.some(([cmd, action]) => cmd === "git" && action === "reset"));
+    assert.equal(fs.readFileSync(file, "utf8"), "late edit");
   } finally {
     await drainShutdown(pi.fire("session_shutdown", { reason: "test-end" }, ctx));
   }
@@ -384,7 +388,7 @@ test("/loop stop mid-tick commits the in-flight iteration instead of resetting i
     const commitAt = calls.findIndex(([cmd, ...a]) => cmd === "git" && a[0] === "commit");
     const resetAt = calls.findIndex(([cmd, ...a]) => cmd === "git" && a[0] === "reset" && a[1] === "--hard");
     assert.ok(commitAt >= 0, "the stop commits the pending terminal work");
-    assert.ok(resetAt > commitAt, "the destructive reset runs after the commit, never before it");
+    assert.equal(resetAt, -1, "terminal cleanup never resets the worktree");
     const ledger = fs.readFileSync(path.join(cwd, ".pi-glla", "active.jsonl"), "utf8");
     assert.match(ledger, /"action":"commit-terminal"/, "the terminal commit is auditable in the ledger");
   } finally {
@@ -400,7 +404,7 @@ test("/loop stop mid-tick commits the in-flight iteration instead of resetting i
   }
 });
 
-test("commitPendingTerminalWork is module scope and finishLoopGit commits before its reset (source pin)", async () => {
+test("commitPendingTerminalWork is module scope and finishLoopGit commits without a reset (source pin)", async () => {
   // A tick-local helper is the exact shape that let the two out-of-tick
   // terminal routes skip the commit; pin the choke point so it cannot move
   // back inside runLoopTick.
@@ -418,7 +422,7 @@ test("commitPendingTerminalWork is module scope and finishLoopGit commits before
   const finishBody = src.slice(finish, src.indexOf("\n}\n", finish));
   const commitAt = finishBody.indexOf("commitPendingTerminalWork(ctx, loop)");
   const resetAt = finishBody.indexOf('"reset", "--hard", "HEAD"');
-  assert.ok(commitAt >= 0 && resetAt > commitAt, "finishLoopGit commits the pending diff before the hard reset");
+  assert.ok(commitAt >= 0 && resetAt === -1, "finishLoopGit commits pending work without a hard reset");
 });
 
 test("parkLoopOnWrongBranch consults HEAD before the in-flight tick guard (source pin)", async () => {

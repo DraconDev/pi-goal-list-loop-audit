@@ -109,6 +109,8 @@ function candidateTokens(text) {
   for (const match of text.matchAll(CANDIDATE_TOKEN)) {
     const run = match[0];
     seen.add(run);
+    // Preserve hyphens in names next to sentence punctuation and extensions.
+    for (const stem of run.split(".")) if (stem) seen.add(stem);
     for (const part of run.split(/[-_.]/)) {
       if (part.length >= 3) seen.add(part);
     }
@@ -140,7 +142,7 @@ function buildPattern(names) {
 
 function git(args) {
   try {
-    return execFileSync("git", args, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 30_000 }).trim();
+    return execFileSync("git", args, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 30_000, maxBuffer: 64 * 1024 * 1024 }).trim();
   } catch {
     return undefined;
   }
@@ -157,6 +159,10 @@ function releaseBase() {
 const trackedExports = git(["ls-files", "--", ":(top,glob)codex-session-*.md",
   ":(top,glob)????-??-??-??????-local-command-*.txt",
   ":(top,glob)????-??-??-??????-command-name*.txt"]);
+if (trackedExports === undefined && BASE_ARG !== "") {
+  console.error("no-project-names: cannot inspect tracked exports. Run in a full Git checkout.");
+  process.exit(2);
+}
 if (trackedExports) {
   console.error("no-project-names: tracked session exports in the public mirror; untrack them and keep the local copies.");
   process.exit(1);
@@ -172,7 +178,10 @@ function inScope(relPath) {
  * small: we only need the new side. */
 function addedLines(base) {
   const diff = git(["diff", "--unified=0", "--no-color", "--no-ext-diff", base, "--", ...SCAN_FILES, ...SCAN_PREFIXES]);
-  if (diff === undefined) return undefined;
+  if (diff === undefined) {
+    console.error("no-project-names: Git diff failed or exceeded the scan limit. No clean result is available.");
+    process.exit(2);
+  }
   const out = [];
   let fileB;
   let cursor = -1;
@@ -194,9 +203,7 @@ function addedLines(base) {
   return out;
 }
 
-/** Fallback when no base ref resolves: judge only the newest release section
- * and the live Unreleased section of CHANGELOG.md, plus every file under
- * `audit/` (which the mirrors publish whether or not the tarball carries it). */
+/** Explicit --base "" diagnostic for comparing only the changelog. */
 function fallbackTargets() {
   const targets = [];
   const changelog = path.join(ROOT, "CHANGELOG.md");
@@ -234,12 +241,12 @@ if (names.length === 0 && hashed.hashes.size === 0) {
 const pattern = buildPattern(names);
 
 const base = BASE_ARG ?? releaseBase();
+if (!base && BASE_ARG !== "") {
+  console.error("no-project-names: no usable git base ref. Fetch tags and full history (fetch-depth: 0).");
+  process.exit(2);
+}
+const noBase = !base;
 const judged = base ? addedLines(base) : undefined;
-// A missing base is the difference between judging this release and failing
-// every release: without tags (shallow clone, fresh tarball) the gate cannot
-// distinguish new text from grandfathered text. Say so plainly and judge only
-// the changelog sections it can identify, rather than scanning the tree.
-const noBase = !base || judged === undefined;
 const candidates = judged ?? fallbackTargets();
 const judgedBy = !noBase
   ? `lines new since ${base}`

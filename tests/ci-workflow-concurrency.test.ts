@@ -29,11 +29,12 @@ function jobSection(text: string, name: string): string {
 }
 
 function assertFailureTempScope(text: string): void {
-  for (const name of ['quality', 'publish']) {
+  for (const name of ['suites', 'quality', 'publish']) {
     const job = jobSection(text, name);
     const jobEnv = /^    env:[^\n]*(?:\n(?: {6}[^\n]*|[ \t]*))*/m.exec(job)?.[0] ?? '';
     assert.doesNotMatch(jobEnv, /\$\{\{\s*runner\./, `${name}: runner context is invalid in job-level env`);
-    const checkStep = job.split(/^      - /m).find(step => /run:\s*npm run release:check/.test(step));
+    const command = name === "suites" ? "test:${{ matrix.suite }}" : name === "quality" ? "check &&" : "release:check";
+    const checkStep = job.split(/^      - /m).find(step => step.includes("run: npm run " + command));
     assert.ok(checkStep, `${name} release-check step exists`);
     for (const key of ['TMPDIR', 'TEMP', 'TMP']) {
       assert.match(checkStep, new RegExp(`${key}:\\s*\\$\\{\\{\\s*runner\\.temp\\s*\\}\\}`), `${name}: ${key} is set on the producer step`);
@@ -65,9 +66,20 @@ function assertReleaseGates(text: string): void {
 }
 function assertQuality(text: string): void {
   const quality = jobSection(text, "quality");
-  assert.match(quality, /if:\s*github\.event_name == 'push' \|\| github\.event_name == 'pull_request'/,
-    "quality runs only on push/PR");
-  assert.match(quality, /run:\s*npm run release:check/, "quality runs release checks");
+  const suites = jobSection(text, "suites");
+  assert.match(suites, /if:\s*github\.event_name == 'push' \|\| github\.event_name == 'pull_request'/);
+  assert.match(suites, /suite: \[fast, slow\]/);
+  assert.match(suites, /bun-version: 1\.3\.14/);
+  assert.ok(suites.includes("run: npm run test:${{ matrix.suite }}"));
+  assert.doesNotMatch(suites, /npm publish|id-token:\s*write/);
+  assert.match(quality, /needs: suites/);
+  assert.match(quality, /if: always\(\) && \(github\.event_name == 'push' \|\| github\.event_name == 'pull_request'\)/);
+  assert.match(quality, /if: needs\.suites\.result != 'success'\s+run: exit 1/);
+  const scripts = JSON.parse(fs.readFileSync("package.json", "utf8")).scripts;
+  const checks = scripts["release:check"].replace("npm run test:all",
+    scripts["test:all"].split(" && ").slice(1).join(" && ")
+      .replace("tsc --noEmit", "npm run check").replace("node tests/repro-jiti-state-split.test.mjs", "npm run test:jiti"));
+  assert.ok(quality.includes("run: " + checks), "quality retains every remaining release check");
   assert.doesNotMatch(quality, /npm publish/, "quality cannot publish");
   assert.doesNotMatch(quality, /id-token:\s*write/, "quality has no OIDC write permission");
 }
@@ -105,6 +117,8 @@ for (const [risk, before, after, check] of [
   ["release run cancellation", "cancel-in-progress: ${{ github.event_name != 'release' }}", "cancel-in-progress: true", assertReleaseIsolation],
   ["shared release lane", "'glla-publish-run'", "'glla-quality'", assertReleaseIsolation],
   ["publish job cancellation", "cancel-in-progress: false", "cancel-in-progress: true", assertReleaseIsolation],
+  ["slow suite omitted", "suite: [fast, slow]", "suite: [fast]", assertQuality],
+  ["suite failure ignored", "run: exit 1", "run: exit 0", assertQuality],
   ["release verification removed", "run: npm run release:check", "run: echo skipped", assertReleaseGates],
   ["provenance removed", "npm publish --provenance --access public", "npm publish --access public", assertReleaseGates],
   ["OIDC removed", "id-token: write", "id-token: read", assertReleaseGates],

@@ -36,7 +36,11 @@ concurrency:
   cancel-in-progress: ${{ github.event_name != 'release' }}
 
 jobs:
-  quality:
+  suites:
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [fast, slow]
     if: github.event_name == 'push' || github.event_name == 'pull_request'
     # actions:write lets the failure-diagnostics upload run; OIDC stays
     # publish-only (see the trusted-publishing scope test).
@@ -75,12 +79,72 @@ jobs:
       - name: Install project dependencies
         run: npm ci
 
-      - name: Run the release contract
+      - name: Run the selected Bun suite
         env:
           TMPDIR: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
-        run: npm run release:check
+        run: npm run test:${{ matrix.suite }}
+
+      # Failure diagnostics live under os.tmpdir()/glla-test-processes-*
+      # (see scripts/run-tests.mjs); the test-step env above pins os.tmpdir() to
+      # runner.temp, and the runner is discarded on failure, so upload them
+      # or the cause is unrecoverable.
+      - name: Upload failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: glla-failure-diagnostics-${{ matrix.suite }}
+          path: ${{ runner.temp }}/glla-test-processes-*
+          if-no-files-found: warn
+          retention-days: 14
+
+  quality:
+    needs: suites
+    # Preserve one required status even when a matrix member fails.
+    if: always() && (github.event_name == 'push' || github.event_name == 'pull_request')
+    # actions:write lets the failure-diagnostics upload run; OIDC stays
+    # publish-only (see the trusted-publishing scope test).
+    permissions:
+      contents: read
+      actions: write
+    runs-on: ubuntu-latest
+    # v0.38.108: the suite is serialized and can go silent on a loaded
+    # runner. GitHub's 6-hour default is a 6-hour burn; the hardened runner
+    # now kills a stalled run, and this bounds the job even if the runner
+    # itself wedges.
+    timeout-minutes: 45
+    # Set test temp dirs at step scope below: runner context is unavailable
+    # in job-level env and makes GitHub reject the entire workflow.
+    steps:
+      - name: Require both Bun suites
+        if: needs.suites.result != 'success'
+        run: exit 1
+
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          # `npm run check:names` judges only lines new relative to the newest
+          # release tag, so the quality lane needs tags in the clone. A shallow
+          # checkout has none, which silently degrades the gate to a full-tree
+          # scan of grandfathered text.
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.19.0
+          cache: npm
+
+      - name: Install project dependencies
+        run: npm ci
+
+      - name: Verify types, Node loaders and package
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: npm run check && npm run test:jiti && npm run test:auditor-extensions && npm run check:inventory && npm run check:names && npm pack --dry-run && node scripts/release-pack-smoke.mjs
 
       # Failure diagnostics live under os.tmpdir()/glla-test-processes-*
       # (see scripts/run-tests.mjs); the test-step env above pins os.tmpdir() to

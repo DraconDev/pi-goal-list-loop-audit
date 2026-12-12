@@ -15,6 +15,15 @@ In npm package settings, add a **Trusted Publisher** for:
 The workflow uses npm OIDC provenance. Do not add a long-lived `NPM_TOKEN` to
 the repository.
 
+## Test toolchain
+
+Use Bun 1.3.14 to match CI. The test runner checks for the required flags
+before starting. Bun is a development dependency only. Pushes and pull
+requests run `npm run test:fast` and `npm run test:slow` on separate runners.
+The required quality job checks both results and verifies types, Node loaders,
+inventory, private names and the packed package. Releases still run the full
+`npm run release:check` on the tagged checkout before publishing.
+
 ## Release checklist
 
 Accumulated changes since the last release live under an `## Unreleased`

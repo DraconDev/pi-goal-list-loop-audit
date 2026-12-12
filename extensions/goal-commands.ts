@@ -31,7 +31,7 @@ import {
 import {
   DEFAULT_TOKEN_LIMIT, DEFAULT_COMPACTION_TOKEN_THRESHOLD, Goal, ListItem, Status, appendLedger, archiveDir, archivedGoalPath, auditVerdictLabel, sanitizeProviderDisplayText,
   computeListDepthFromLedger, clearQueueItemFiles, deleteQueueItemFile, deleteQueueItemFileResult, extractVerificationContract, stripTweakProceduralTail, formatAuditLog, formatGoalAuditHistory, formatMainModelRecoveryStatus, queueItemSidecarCount, countTrailingDisapprovals,
-  formatListDepth, goalArgsNeedDrafting, ledgerPath, newGoalId, nowIso, parseListImport, parseListItemDeclaration, readLedgerTail, countLiveDisapprovals,
+  piGlaDir, queueItemPath, formatListDepth, goalArgsNeedDrafting, ledgerPath, newGoalId, nowIso, parseListImport, parseListItemDeclaration, readLedgerTail, countLiveDisapprovals,
   assignQueueOrder, compareQueueItems, readAuditLog, readQueueFromDisk, routeGoalArgs, routeListText, sanitizeDisplayText, sanitizeProviderAuditReport, statusLabel, waitingStatusLabel,
   visibleListPosition, visibleListPositions,
   writeQueueItemFile, type ModeCommand, type State, type AuditVerdict, type LedgerRecord, LIST_MUTATING_SUBCOMMANDS, SETTINGS_MUTATING_ACTIONS,
@@ -83,7 +83,7 @@ import { modelRef } from "./main-model-recovery.js";
 // anchor a fresh same-model budget. A forbidden current selection is never
 // adopted. Armed schedules (retryAt, failback probes) are left in place so
 // the existing probe-then-release path still validates the resumed attempt.
-function reanchorRecoveryToCurrentModel(ctx: ExtensionContext, via: string): void {
+function reanchorRecoveryToCurrentModel(ctx: ExtensionContext, via: string): false | void {
   const recovery = state.mainModelRecovery;
   if (!recovery) return;
   const current = modelRef(ctx.model);
@@ -112,7 +112,7 @@ function reanchorRecoveryToCurrentModel(ctx: ExtensionContext, via: string): voi
     primaryThinkingLevel: undefined,
     pendingModelSwitch: undefined,
   };
-  persistState(ctx);
+  if (!saveCommand(ctx, { ...state, mainModelRecovery: recovery }, via)) return false;
   appendLedger(ctx.cwd, "manual_resume_model_reanchored", {
     from: previous, to: current, clearedSwitch: staleSwitch ?? null, via,
   });
@@ -659,7 +659,7 @@ async function cmdResume(ctx: ExtensionContext, decision?: { goal: Goal; entry: 
   // obsolete cursor can neither mislabel the status nor re-drive a stale
   // switch over the fresh selection. Skipped in a stale session — that
   // session's model reading is foreign, not the user's selection.
-  if (state.mainModelRecovery && !recoveryStaleEntry) reanchorRecoveryToCurrentModel(ctx, resumeCommand);
+  if (state.mainModelRecovery && !recoveryStaleEntry && reanchorRecoveryToCurrentModel(ctx, resumeCommand) === false) return;
   const requestedGoal = state.goal?.status === "paused" ? state.goal : undefined;
   const resumeGeneration = flags.sessionGeneration;
   if (!recoveryStaleEntry && manuallyResumeMainModelRecovery(ctx)) {
@@ -1549,6 +1549,51 @@ export async function updateWholeObjectiveFromConflict(
 // /list commands (loop 2)
 // =================================================================
 
+// Destructive commands unlink sidecars before the snapshot so stale queue
+// recovery cannot revive a committed deletion. Save exact bytes (including
+// orphaned files) until the journal accepts it. Never overwrite another writer.
+function queueRollback(ctx: ExtensionContext, ids?: string[]): (() => void) | undefined {
+  const dir = path.join(piGlaDir(ctx.cwd), "goals");
+  const copies = new Map<string, Buffer>();
+  try {
+    const files = ids ? ids.map(id => queueItemPath(ctx.cwd, id)) :
+      fs.readdirSync(dir).filter(name => name.endsWith(".queue.json")).map(name => path.join(dir, name));
+    for (const file of files) {
+      try {
+        if (!fs.lstatSync(file).isFile()) throw new Error("Unsafe sidecar");
+        copies.set(file, fs.readFileSync(file));
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+      ctx.ui.notify("Queue cleanup refused — could not back up a queue sidecar. Check storage and retry.", "warning");
+      return;
+    }
+  }
+  return () => {
+    let failed = 0;
+    for (const [file, bytes] of copies) {
+      try { fs.writeFileSync(file, bytes, { flag: "wx" }); }
+      catch {
+        try { if (fs.lstatSync(file).isFile() && fs.readFileSync(file).equals(bytes)) continue; }
+        catch { /* report below */ }
+        failed++;
+      }
+    }
+    if (failed) ctx.ui.notify(`Queue rollback incomplete for ${failed} sidecar(s). Check storage before continuing.`, "warning");
+  };
+}
+
+function saveCommand(ctx: ExtensionContext, previous: State, command: string, rollback?: () => void): boolean {
+  if (persistState(ctx) !== false) return true;
+  replaceState(previous);
+  rollback?.();
+  ctx.ui.notify(`${command} could not be saved. Check .pi-glla storage and retry.`, "warning");
+  return false;
+}
+
 /**
  * The ONE enqueue path (v0.8.4): bulk import, items[] drafting, and the
  * agent's list_add tool all funnel here. Texts → ListItems (with per-item
@@ -1616,8 +1661,9 @@ export function hydrateListQueueFromDisk(ctx: ExtensionContext): number {
   const recovered = disk.filter((item) => !known.has(item.id));
   if (recovered.length === 0 && reconciled === 0) return 0;
   const combined = [...merged, ...recovered].sort(compareQueueItems);
+  const previous = { ...state };
   replaceState({ ...state, list: combined });
-  persistState(ctx);
+  if (!saveCommand(ctx, previous, "Queue recovery")) return -1;
   appendLedger(ctx.cwd, "list_recovered_from_disk", { count: recovered.length, reconciled, hydrated: recovered.length > 0, sidecarSourceOfTruth: reconciled > 0 });
   return recovered.length;
 }
@@ -1649,7 +1695,7 @@ export function splitParkedQueueDuplicates(texts: string[], queuedObjectives: Ar
 }
 
 function enqueueItems(ctx: ExtensionContext, texts: string[], source: string, opts?: { autoActivate?: boolean }): number {
-  hydrateListQueueFromDisk(ctx);
+  if (hydrateListQueueFromDisk(ctx) < 0) return 0;
   const recentlyDone = recentlyCompletedObjectives(ctx.cwd);
   const fresh = texts.filter((t) => !recentlyDone.has(normalizeObjective(parseListItemDeclaration(t).objective)));
   const skipped = texts.length - fresh.length;
@@ -1741,10 +1787,15 @@ function enqueueItems(ctx: ExtensionContext, texts: string[], source: string, op
     ctx.ui.notify(`Could not persist the queued item(s) from ${source}; no in-memory queue mutation was applied. Fix disk access and retry.`, "warning");
     return 0;
   }
+  const previous = { ...state };
   replaceState({ ...state, list: [...listQueue(), ...itemsToWrite] });
   const diskFirst = written.filter((w) => w.wrote).length === itemsToWrite.length;
   appendLedger(ctx.cwd, "list_queue_disk_first", { source, count: itemsToWrite.length, diskFirst });
-  persistState(ctx);
+  if (!saveCommand(ctx, previous, "List import", () => {
+    for (const item of itemsToWrite) {
+      if (deleteQueueItemFileResult(ctx.cwd, item.id).failed) ctx.ui.notify("Import rollback incomplete. Check the queue before retrying.", "warning");
+    }
+  })) return 0;
   appendLedger(ctx.cwd, "list_imported", { source, count: itemsToWrite.length });
   if (state.goal?.status === "paused") {
     // v0.38.63 (audit-stuck batch, field 124536): a parked head queues
@@ -1791,6 +1842,7 @@ async function bulkAddItems(ctx: ExtensionContext, parsed: string[], sourceName:
     return;
   }
   const n = enqueueItems(ctx, parsed, sourceName);
+  if (!n) return;
   if (state.goal && state.goal.status === "active") {
     ctx.ui.notify(`Imported ${n} items (${listQueue().length} waiting in the list).`, "info");
   }
@@ -1834,7 +1886,7 @@ async function cmdList(args: string, ctx: ExtensionContext): Promise<void> {
   // v0.35.4 audit: sidecars are durable queue state, not a display-only
   // fallback. Hydrate orphaned disk items before any list surface can count,
   // remove, cancel, or activate them.
-  if (!staleEntry) hydrateListQueueFromDisk(ctx);
+  if (!staleEntry && hydrateListQueueFromDisk(ctx) < 0) return;
 
   // v0.36.1: `/list start` is an explicit-consent alias for the existing
   // queue-head activation path. With no queued item it uses only one bounded,
@@ -2082,14 +2134,18 @@ async function cmdList(args: string, ctx: ExtensionContext): Promise<void> {
     // when memQueue is empty; without this, a /list clear followed by a
     // stale-handle reload would resurrect the cleared items.
     const dropped = listQueue();
+    const previous = { ...state };
+    const rollback = queueRollback(ctx);
+    if (!rollback) return;
     const clearedSidecars = clearQueueItemFiles(ctx.cwd);
     if (clearedSidecars.failed.length > 0) {
+      rollback();
       appendLedger(ctx.cwd, "list_clear_sidecar_cleanup_failed", { count: clearedSidecars.failed.length, sidecars: clearedSidecars.failed });
       ctx.ui.notify(`List clear refused — ${clearedSidecars.failed.length} queue sidecar(s) could not be removed. The in-memory list is unchanged; fix disk access and retry.`, "warning");
       return;
     }
     replaceState({ ...state, list: [] });
-    persistState(ctx);
+    if (!saveCommand(ctx, previous, "/list clear", rollback)) return;
     appendLedger(ctx.cwd, "list_cleared", { count: dropped.length, sidecars: clearedSidecars.removed });
     if (clearedSidecars.failed.length > 0) ctx.ui.notify(`List clear could not remove ${clearedSidecars.failed.length} queue sidecar(s); the list is not fully clean.`, "warning");
     ctx.ui.notify(`List cleared. Active goal (if any) is untouched — ${activeGoalSurfaceCommand("cancel")} for that, /list cancel to stop the whole list.`, "info");
@@ -2124,15 +2180,19 @@ async function cmdList(args: string, ctx: ExtensionContext): Promise<void> {
     if (activeIsListItem && !archiveCurrentGoal(ctx, "aborted", listCancelStopReason)) return;
     // v0.35.0: clear the union of RAM and disk queue state. Orphaned
     // sidecars otherwise resurrected after a stale reload.
+    const previous = { ...state };
+    const rollback = queueRollback(ctx);
+    if (!rollback) return;
     const clearedSidecars = clearQueueItemFiles(ctx.cwd);
     if (clearedSidecars.failed.length > 0) {
+      rollback();
       appendLedger(ctx.cwd, "list_cancel_sidecar_cleanup_failed", { count: clearedSidecars.failed.length, sidecars: clearedSidecars.failed });
       ctx.ui.notify(`List cancellation is incomplete — ${clearedSidecars.failed.length} queue sidecar(s) could not be removed. Waiting items remain recoverable; fix disk access and retry.`, "warning");
       if (activeIsListItem) ctx.abort();
       return;
     }
     replaceState({ ...state, list: [] });
-    persistState(ctx);
+    if (!saveCommand(ctx, previous, "/list cancel", rollback)) return;
     appendLedger(ctx.cwd, "list_cancelled", { abortedActive: activeIsListItem, dropped, sidecars: clearedSidecars.removed });
     ctx.ui.notify(
       `List cancelled: ${activeIsListItem ? "active item aborted + " : ""}${dropped} waiting item(s) dropped.${!activeIsListItem && state.goal && state.goal.status === "active" ? ` Active goal is not a list item — untouched (${activeGoalSurfaceCommand("cancel")} for that).` : ""}${listCancelRecap ? `\nRecap: ${listCancelRecap}` : ""}`,
@@ -2236,13 +2296,17 @@ async function cmdList(args: string, ctx: ExtensionContext): Promise<void> {
         ctx.ui.notify("Remove cancelled; the list is unchanged.", "info");
         return;
       }
-      for (const child of cascade) {
-        const childDeleted = deleteQueueItemFileResult(ctx.cwd, child.id);
-        if (childDeleted.failed) {
-          appendLedger(ctx.cwd, "list_remove_sidecar_delete_failed", { id: child.id, path: childDeleted.path });
-          ctx.ui.notify(`Remove refused — the durable sidecar for ${displaySlice(child.objective, 80)} could not be removed. The group remains queued; fix disk access and retry.`, "warning");
-          return;
-        }
+    }
+    const previous = { ...state };
+    const rollback = queueRollback(ctx, [removed.id, ...cascade.map(child => child.id)]);
+    if (!rollback) return;
+    for (const child of cascade) {
+      const childDeleted = deleteQueueItemFileResult(ctx.cwd, child.id);
+      if (childDeleted.failed) {
+        rollback();
+        appendLedger(ctx.cwd, "list_remove_sidecar_delete_failed", { id: child.id, path: childDeleted.path });
+        ctx.ui.notify(`Remove refused — the durable sidecar for ${displaySlice(child.objective, 80)} could not be removed. The group remains queued; fix disk access and retry.`, "warning");
+        return;
       }
     }
     // v0.34.61: delete the sidecar so the /list disk-recovery fallback
@@ -2251,12 +2315,13 @@ async function cmdList(args: string, ctx: ExtensionContext): Promise<void> {
     // a stale-handle /list, contradicting the user's explicit remove.
     const deleted = deleteQueueItemFileResult(ctx.cwd, removed.id);
     if (deleted.failed) {
+      rollback();
       appendLedger(ctx.cwd, "list_remove_sidecar_delete_failed", { id: removed.id, path: deleted.path });
       ctx.ui.notify(`Remove refused — the durable sidecar for ${displaySlice(removed.objective, 80)} could not be removed. The item remains queued; fix disk access and retry.`, "warning");
       return;
     }
     replaceState({ ...state, list: queue.filter((c, i) => i !== n && c.parentId !== removed.id) });
-    persistState(ctx);
+    if (!saveCommand(ctx, previous, "/list remove", rollback)) return;
     appendLedger(ctx.cwd, "list_removed", { id: removed.id, objective: removed.objective, ...(cascade.length > 0 ? { cascaded: cascade.map((c) => c.id) } : {}) });
     ctx.ui.notify(cascade.length > 0 ? `Removed group + ${cascade.length} subtask${cascade.length === 1 ? "" : "s"}: ${displaySlice(removed.objective, 80)}` : `Removed: ${displaySlice(removed.objective, 80)}`, "info");
     return;
@@ -2320,7 +2385,7 @@ function coalesceParkedDuplicate(ctx: ExtensionContext, raw: string): boolean {
 }
 
 function addSingleItem(ctx: ExtensionContext, raw: string): void {
-  hydrateListQueueFromDisk(ctx);
+  if (hydrateListQueueFromDisk(ctx) < 0) return;
   if (coalesceParkedDuplicate(ctx, raw)) return;
   const extracted = parseListItemDeclaration(raw);
   // Same zombie-twin guard as the enqueueItems funnel: a just-finished
@@ -2346,8 +2411,11 @@ function addSingleItem(ctx: ExtensionContext, raw: string): void {
     ctx.ui.notify("Could not persist the list item; no in-memory queue mutation was applied. Fix disk access and retry.", "warning");
     return;
   }
+  const previous = { ...state };
   replaceState({ ...state, list: [...listQueue(), item] });
-  persistState(ctx);
+  if (!saveCommand(ctx, previous, "/list add", () => {
+    if (deleteQueueItemFileResult(ctx.cwd, item.id).failed) ctx.ui.notify("Add rollback incomplete. Check the queue before retrying.", "warning");
+  })) return;
   appendLedger(ctx.cwd, "list_added", { id: item.id, objective: item.objective });
   // Nothing active → activate immediately.
   if (!state.goal || state.goal.status === "complete" || state.goal.status === "aborted") {
@@ -3074,39 +3142,30 @@ async function cmdGllaWipe(ctx: ExtensionContext, entryChecked = false): Promise
     // Do not abort here: wipe still has to clear queue sidecars and loop
     // state. The old early abort made a second /glla wipe appear necessary.
     if (!archiveCurrentGoal(ctx, "aborted", "user wipe (/glla wipe)")) return;
-    // v0.35.72: legacy lastOutcome is no longer written or painted, but a
-    // wipe still guarantees a CLEAN SLATE for state files from older builds.
-    replaceState({ ...state, lastOutcome: undefined });
-  } else if (g) {
-    replaceState({ ...state, goal: null, lastOutcome: undefined });
   }
-  // Clear provider-recovery and continuation artifacts only after a live-goal
-  // archive succeeds. An archive failure must leave all resumable work intact.
+  // A successful goal archive is already committed. Never roll it back
+  // when a later queue or loop cleanup fails.
+  const previous = { ...state };
+  const rollback = n > 0 ? queueRollback(ctx) : () => {};
+  if (!rollback) return;
+  const clearedSidecars = n > 0 ? clearQueueItemFiles(ctx.cwd) : { removed: 0, failed: [] };
+  if (clearedSidecars.failed.length) {
+    rollback();
+    appendLedger(ctx.cwd, "glla_wipe_queue_cleanup_failed", { count: clearedSidecars.failed.length });
+    ctx.ui.notify("Wipe incomplete — queue cleanup failed. Check storage and retry.", "warning");
+    return;
+  }
+  replaceState({ ...state, goal: null, lastOutcome: undefined, mainModelRecovery: undefined, list: [] });
+  if (loop) replaceState({ ...state, loop: undefined });
+  if (!saveCommand(ctx, previous, "/glla wipe", rollback)) return;
+  if (n > 0) appendLedger(ctx.cwd, "list_cleared", { via: "glla_wipe", count: n, sidecars: clearedSidecars.removed });
   clearMainModelRecoveryTimer();
-  state.mainModelRecovery = undefined;
   flags.mainModelAbortForRecovery = false;
   flags.mainModelSwitchInFlight = false;
   const dispatchCleared = resetContinuationDispatchState(ctx.cwd);
-  let failedSidecars: string[] = [];
   const failedCleanup: string[] = dispatchSidecarPresent && !dispatchCleared ? ["continuation dispatch"] : [];
-  if (n > 0) {
-    // v0.35.0: clear the union of RAM and disk queue state. Orphaned
-    // sidecars otherwise resurrected after a stale reload.
-    const clearedSidecars = clearQueueItemFiles(ctx.cwd);
-    failedSidecars = clearedSidecars.failed;
-    if (failedSidecars.length === 0) {
-      replaceState({ ...state, list: [] });
-      appendLedger(ctx.cwd, "list_cleared", { via: "glla_wipe", count: n, sidecars: clearedSidecars.removed });
-    } else {
-      appendLedger(ctx.cwd, "glla_wipe_queue_cleanup_failed", { count: failedSidecars.length, sidecars: failedSidecars });
-    }
-  }
   if (loop) {
     clearLoopTimer();
-    // Persist the clean live slot BEFORE branch cleanup can cross a stale
-    // context. A failed git cleanup must not resurrect the old loop on reload.
-    replaceState({ ...state, loop: undefined });
-    persistState(ctx);
     const wipeGeneration = flags.sessionGeneration;
     await finishLoopGit(ctx, loop);
     const afterFinish = freshCtxForGeneration(wipeGeneration);
@@ -3124,10 +3183,9 @@ async function cmdGllaWipe(ctx: ExtensionContext, entryChecked = false): Promise
     }
     appendLedger(ctx.cwd, "loop_stopped", { reason: "user wipe (/glla wipe)", iterations: loop.iteration, best: loop.bestValue, recap: loopWipeRecap });
   }
-  persistState(ctx);
-  const failedCleanupCount = failedSidecars.length + failedCleanup.length;
+  const failedCleanupCount = failedCleanup.length;
   if (failedCleanupCount > 0) {
-    const failedLabels = [...failedSidecars.map(() => "queue sidecar"), ...failedCleanup].join(", ");
+    const failedLabels = failedCleanup.join(", ");
     ctx.ui.notify(`Wipe could not remove ${failedCleanupCount} live artifact(s) (${failedLabels}); the clean slate is incomplete.`, "warning");
   }
   recordWipeDuration();
@@ -3162,11 +3220,12 @@ async function cmdGllaWipe(ctx: ExtensionContext, entryChecked = false): Promise
  */
 async function cmdGllaPause(ctx: ExtensionContext): Promise<void> {
   if (warnIfStaleAtEntry(ctx, "/glla pause")) return;
-  releaseInitialSessionLoadBarrier();
+  const previous = { ...state };
   const already = typeof state.supervisorPausedAt === "number";
   const pausedAtMs = Date.now();
   replaceState({ ...state, supervisorPausedAt: pausedAtMs });
-  persistState(ctx);
+  if (!saveCommand(ctx, previous, "/glla pause")) return;
+  releaseInitialSessionLoadBarrier();
   appendLedger(ctx.cwd, "supervisor_pause", already ? { repeat: true } : {});
   // An armed continuation/recovery timer may already be scheduled; every
   // dispatch point checks supervisorPaused() so stale timers become no-ops.
@@ -3181,22 +3240,23 @@ async function cmdGllaResume(ctx: ExtensionContext): Promise<void> {
   // used to answer "Nothing to resume" — the resume path must name the
   // real recovery (/reload rebuilds extensions in place), not mislead.
   if (warnIfStaleAtEntry(ctx, "/glla resume")) return;
-  // /glla resume is the broad resume surface and therefore carries the same
-  // consent semantics as /goal resume or /list resume.
-  releaseAuditorSurfaceForGoal(state.goal?.id, ctx.sessionManager);
-  releaseInitialSessionLoadBarrier();
   // v0.35.15: clearing a supervisor pause is resume's first job — the flag
   // outlives sessions, so an explicit /glla resume must always unfreeze the
   // machinery even when there is nothing else to resume afterwards.
   let clearedSupervisorPause = false;
   if (typeof state.supervisorPausedAt === "number") {
+    const previous = { ...state };
     const frozenMs = Date.now() - state.supervisorPausedAt;
     delete (state as { supervisorPausedAt?: number }).supervisorPausedAt;
-    persistState(ctx);
+    if (!saveCommand(ctx, previous, "/glla resume")) return;
     clearedSupervisorPause = true;
     appendLedger(ctx.cwd, "supervisor_resume", { frozenMs });
     ctx.ui.notify(`Supervisor RESUMED after ${fmtElapsed(frozenMs)} — heartbeat re-arms, recovery probes, auto-resume, continuation dispatch, and auditor quiet notifies are live again.`, "info");
   }
+  // /glla resume is the broad resume surface and therefore carries the same
+  // consent semantics as /goal resume or /list resume.
+  releaseAuditorSurfaceForGoal(state.goal?.id, ctx.sessionManager);
+  releaseInitialSessionLoadBarrier();
   // v0.38.96 (field 2026-09-23, dracon-utilities): /glla resume carries the
   // same consent semantics as /goal resume, so it must release the cold-load
   // hold too — otherwise manuallyResumeMainModelRecovery consumes the manual
@@ -3321,7 +3381,7 @@ async function cmdGllaResume(ctx: ExtensionContext): Promise<void> {
   // Hydrate sidecars too: a prior process may have published queue work after
   // the last state snapshot, and `/glla resume` must not mistake that durable
   // queue for an empty one.
-  hydrateListQueueFromDisk(ctx);
+  if (hydrateListQueueFromDisk(ctx) < 0) return;
   const waitingListCount = listQueue().length;
   if (waitingListCount > 0) {
     appendLedger(ctx.cwd, "list_queue_resume", { waiting: waitingListCount, via: "glla-resume" });
@@ -3804,8 +3864,8 @@ async function cmdSettings(args: string, ctx: ExtensionContext): Promise<void> {
           pendingModelSwitch: undefined,
           resumeCurrent: undefined,
         };
+        if (!saveCommand(ctx, { ...state, mainModelRecovery: recovery }, "Fallback recovery cancellation")) return;
         clearMainModelRecoveryTimer();
-        persistState(ctx);
       }
       ctx.ui.notify("Main agent fallback models cleared globally and any pending fallback switch was cancelled.", "info");
     } else {
