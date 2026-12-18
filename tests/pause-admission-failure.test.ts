@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as vm from 'node:vm';
 import ts from 'typescript';
+import { currentRecovery, guidance } from '../extensions/submission-recovery.js';
 import { classifyInterruption } from '../extensions/interruption-policy.js';
 import { buildActionReminder } from '../extensions/action-reminder.js';
 import { sanitizePauseProse } from '../extensions/quota-retry.js';
@@ -27,7 +28,7 @@ for (const admitted of [false, true]) test(`pause result reflects durable admiss
   const ctx = { cwd: '/fixture', sessionManager: {}, ui: { notify: () => events.push('notify') }, abort: () => events.push('abort') };
   const noop = () => {};
   const execute = vm.runInNewContext(script, {
-    state, classifyInterruption, foreignToolGuard: () => undefined, currentToolContext: () => ctx,
+    state, currentRecovery, guidance, classifyInterruption, foreignToolGuard: () => undefined, currentToolContext: () => ctx,
     claimedMissingGllaTool: () => undefined, isProviderRecoveryArmed: () => false,
     providerErrorPresentation: (raw: string) => ({ sensitive: false, display: raw }),
     sanitizePauseProse,

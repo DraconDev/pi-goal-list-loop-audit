@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { buildGoalAuditorPrompt } from "../extensions/goal-loop-auditor.ts";
 import { isOutsideScopeFinding, runReviewer, DEFAULT_REVIEWER_CONFIG } from "../extensions/reviewer.ts";
-import { seedGoal } from "./harness/mock-pi.ts";
+import { seedGoal, tmpCwd } from "./harness/mock-pi.ts";
 
 describe("auditor scope guard — project at hand only", () => {
   test("auditor prompt contains outside-scope guard", () => {
@@ -18,7 +18,7 @@ describe("auditor scope guard — project at hand only", () => {
     const ledger: any[] = [];
     let enqueued: string[] = [];
     const deps = {
-      cwd: "/tmp/test",
+      cwd: tmpCwd(),
       nowMs: Date.now(),
       ledgerEntries: [],
       sources: [{ name: "audit", text: "- bug: outside scope fix the world in other repo\n- bug: TODO fix local broken handler\n" }],
