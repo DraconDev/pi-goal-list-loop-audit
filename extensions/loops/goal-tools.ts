@@ -1192,7 +1192,7 @@ function registerAgentTools(pi: any): void {
       // v0.39.x audit: the claim write is the launch commit — match the
       // abort/confirm paths and refuse to launch an auditor the claim
       // cannot see.
-      if (!updateGoal({ submissionRecovery: undefined, pendingTasks: undefined, ...(claimedSummary ? { completionSummary: claimedSummary } : {}) }, ctx)) {
+      if (!updateGoal({ pendingTasks: undefined, ...(claimedSummary ? { completionSummary: claimedSummary } : {}) }, ctx)) {
         return {
           content: [{ type: "text", text: "FAILED — completion claim was not persisted; no auditor was launched. Do NOT wait for an audit — fix .pi-glla storage and retry complete_goal." }],
           details: {},
@@ -2952,7 +2952,7 @@ function registerAgentTools(pi: any): void {
         return { content: [{ type: "text", text: "Existing supervisor/load hold preserved; no interruption default or dispatch was admitted." }], details: {} };
       }
       const recovery = currentRecovery(state.goal);
-      if (recovery && !p.redirect && !p.interruption?.evidence?.trim() && p.kind !== 'wait') {
+      if (recovery && !p.redirect?.trim() && !p.interruption?.evidence?.trim() && p.kind !== 'wait') {
         return { content: [{ type: 'text', text: `Not paused. ${guidance(recovery)}\nFor an independent blocker provide interruption.reason and concrete interruption.evidence unrelated to submission validation.` }], details: { kind: 'submission-recovery' }, isError: true };
       }
       let materialInterruption = false;

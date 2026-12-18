@@ -42,6 +42,10 @@ process.stdin.once('data', () => {
   let pi = load();
   return {
     reload() { pi = load(); },
+    firstAdmission() {
+      const records = fs.readFileSync(`${cwd}/.pi-glla/active.jsonl`, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+      return records.find(row => row.type === 'state' && row.value.goal?.pendingCompletion)?.value.goal;
+    },
     goal: () => readState(cwd).goal!,
     calls: () => fs.existsSync(`${cwd}/calls`) ? fs.readFileSync(`${cwd}/calls`, 'utf8') : '',
     submit: (outcomeClaims: typeof bad[], extra = {}) => pi.runTool('complete_goal', { completionSummary: 'Outcome: round trip. Changed: parser. Evidence: fixture. Tests: exercised. Unresolved: none. Next: none.', outcomeClaims, ...extra }, ctx),
@@ -73,12 +77,14 @@ for (const mode of ['goal', 'list']) test(`lifecycle safeguards: ${mode} reload,
   assert.equal(currentRecovery({ ...g, id: 'other' }), undefined);
   assert.equal(currentRecovery({ ...g, revision: (g.revision ?? 0) + 1 }), undefined);
   await f.pause({ reason: 'Auditor rejected the claim', suggestedAction: 'Change contract' });
+  await f.pause({ reason: 'Completion rejected', redirect: '   ' });
   await f.submit([good], { newObjective: 'Change scope' });
   assert.equal(f.goal().objective, g.objective);
   assert.equal(f.goal().status, 'active');
   assert.equal(f.calls(), '');
   const result = await f.submit([good]);
   assert.equal(f.goal().submissionRecovery, undefined, result.content[0]!.text);
+  assert.equal(f.firstAdmission().submissionRecovery, undefined, 'even a restart before the second write sees no stale recovery');
   for (let i = 0; i < 150 && !f.goal()?.auditHistory?.length; i++) await tick(25);
   assert.equal(f.calls(), 'x', result.content[0]!.text);
   assert.equal(f.goal().auditHistory?.length, 1);

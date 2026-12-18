@@ -832,6 +832,7 @@ function beginCompletionAudit(ctx: ExtensionContext, claim: PendingCompletion, o
   // text and the UI/request snapshot describes the previous attempt.
   const persisted = updateGoal({
     status: "auditing",
+    submissionRecovery: undefined,
     pendingCompletion: pending,
     ...(claim.completionSummary && state.goal ? {
       completionRecap: {
