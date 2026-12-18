@@ -136,6 +136,7 @@
       "default": 0,
       "description": "Contract-change counter: bumped on every /goal tweak (and objective repair). Auditors capture it at dispatch; the revision-bound validity gate refuses stale verdicts after the contract moved."
     },
+    "submissionRecovery": { "$ref": "#/definitions/submissionRecovery" },
     "pendingCompletion": { "$ref": "#/definitions/pendingCompletion" },
     "pendingTasks": {
       "type": "array",
@@ -277,6 +278,19 @@
         "retryAfterSec": { "type": "integer", "minimum": 0 },
         "resetAt": { "type": "string", "format": "date-time" },
         "at": { "type": "string", "format": "date-time" }
+      }
+    },
+    "submissionRecovery": {
+      "type": "object",
+      "required": ["goalId", "revision", "issues", "attempts"],
+      "properties": {
+        "goalId": { "type": "string", "minLength": 1 },
+        "revision": { "type": "integer", "minimum": 0 },
+        "attempts": { "type": "integer", "minimum": 1 },
+        "issues": {
+          "type": "array", "maxItems": 32,
+          "items": { "type": "object", "required": ["field", "expected", "reason"], "properties": { "field": { "type": "string" }, "expected": { "type": "string" }, "reason": { "type": "string" } } }
+        }
       }
     },
     "pendingCompletion": {
