@@ -40,7 +40,8 @@ import { Type } from "typebox";
 import { state, replaceState, persistStateLine } from "../goal-state.js";
 import { admitBackgroundWait } from "../background-wait-runtime.js";
 import { backgroundDispatchHeld } from "../work-lifecycle.js";
-import { admitSolutionJudgment, outcomeClaimAdmissible, outcomeClaimLimit, type OutcomeClaim, type SolutionJudgmentInput } from "../durable-solution.js";
+import { currentRecovery, guidance, nextRecovery, outcomeIssues, type SubmissionIssue } from '../submission-recovery.js';
+import { admitSolutionJudgment, type OutcomeClaim, type SolutionJudgmentInput } from "../durable-solution.js";
 
 import {
   type Goal,
@@ -832,8 +833,19 @@ function registerAgentTools(pi: any): void {
         return { content: [{ type: "text", text: `No active goal — it is ${state.goal.status}.` }], details: {} };
       }
       const p = { ...params } as { completionSummary?: string; verificationSummary?: string; newObjective?: string; leftOut?: string; showVerification?: boolean; findingGroups?: unknown; gateRows?: unknown; requestFullAudit?: boolean; outcomeClaims?: OutcomeClaim[] };
-      const unsupportedOutcome = p.outcomeClaims?.find(claim => !outcomeClaimAdmissible(claim));
-      if (unsupportedOutcome) return { content: [{ type: "text", text: `Completion claim refused: ${outcomeClaimLimit(unsupportedOutcome, unsupportedOutcome.required)} Inspect/reproduce the actual target before claiming this outcome. No audit was dispatched.` }], details: {}, isError: true };
+      const refuse = (issues: SubmissionIssue[]) => {
+        if (!state.goal) return staleToolResult();
+        const recovery = nextRecovery(state.goal, issues);
+        const saved = updateGoal({ submissionRecovery: recovery }, ctx);
+        const text = guidance(recovery) + (saved ? '' : '\nRecovery not saved; check journal persistence.');
+        return { content: [{ type: 'text' as const, text }], details: { kind: 'submission-refused', issues, attempts: recovery.attempts, saved }, isError: true };
+      };
+      const issues = outcomeIssues(p.outcomeClaims);
+      if (issues.length) return refuse(issues);
+      const prior = currentRecovery(state.goal);
+      if (prior && p.newObjective?.trim() && p.newObjective.trim() !== state.goal.objective.trim()) {
+        return { content: [{ type: 'text', text: guidance(prior) + '\nUse a separately authorized tweak for an independent scope change.' }], details: {}, isError: true };
+      }
       // Keep assertions in the audited claim, never silently drop or upgrade
       // them to host-observed proof. The independent auditor must inspect them.
       if (p.outcomeClaims?.length) p.verificationSummary = [p.verificationSummary, "Executor-asserted outcome claims (independent review required):", JSON.stringify(p.outcomeClaims)].filter(Boolean).join("\n");
@@ -1128,7 +1140,7 @@ function registerAgentTools(pi: any): void {
           changeSet: (state.goal.telemetry?.files ?? []).slice(0, 20),
           changeSetOverflow: state.goal.telemetry?.filesOverflow ?? 0,
         });
-        return { content: [{ type: "text", text: structureGap }], details: {} };
+        return refuse([{ field: [!sanitizedGroups?.length && 'findingGroups', !sanitizedGates?.length && 'gateRows'].filter(Boolean).join(', '), expected: 'nonempty valid entries', reason: structureGap }]);
       }
       // v0.38.69 (Antigravity port): evidence-density lint — a claim with
       // no path:line tokens and no gate rows still audits, but rides with
@@ -1180,7 +1192,7 @@ function registerAgentTools(pi: any): void {
       // v0.39.x audit: the claim write is the launch commit — match the
       // abort/confirm paths and refuse to launch an auditor the claim
       // cannot see.
-      if (!updateGoal({ pendingTasks: undefined, ...(claimedSummary ? { completionSummary: claimedSummary } : {}) }, ctx)) {
+      if (!updateGoal({ submissionRecovery: undefined, pendingTasks: undefined, ...(claimedSummary ? { completionSummary: claimedSummary } : {}) }, ctx)) {
         return {
           content: [{ type: "text", text: "FAILED — completion claim was not persisted; no auditor was launched. Do NOT wait for an audit — fix .pi-glla storage and retry complete_goal." }],
           details: {},
@@ -2938,6 +2950,10 @@ function registerAgentTools(pi: any): void {
       const explicitHold = typeof state.supervisorPausedAt === "number" || typeof state.loadHoldAt === "number";
       if (explicitHold) {
         return { content: [{ type: "text", text: "Existing supervisor/load hold preserved; no interruption default or dispatch was admitted." }], details: {} };
+      }
+      const recovery = currentRecovery(state.goal);
+      if (recovery && !p.redirect && !p.interruption?.evidence?.trim() && p.kind !== 'wait') {
+        return { content: [{ type: 'text', text: `Not paused. ${guidance(recovery)}\nFor an independent blocker provide interruption.reason and concrete interruption.evidence unrelated to submission validation.` }], details: { kind: 'submission-recovery' }, isError: true };
       }
       let materialInterruption = false;
       if (p.interruption && !p.redirect) {

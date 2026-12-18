@@ -190,6 +190,7 @@ let activeGoalSurfaceCommand: ContinuationDeps["activeGoalSurfaceCommand"];
 let scheduleSessionTimeout: ContinuationDeps["scheduleSessionTimeout"];
 let enqueueRepairTask: ContinuationDeps["enqueueRepairTask"];
 
+import { recoveryLines } from './submission-recovery.js';
 export function createGoalContinuation(flagsArg: ContinuationFlags, d: ContinuationDeps): void {
   flags = flagsArg;
   instanceId = d.instanceId;
@@ -1602,7 +1603,7 @@ export function buildMarkerContent(goalId: string): string {
  * (vision, discipline) stays clean — it was in the first full send.
  */
 export function needsFullContinuation(goal: Goal): boolean {
-  if (goal.repairTarget) return true;
+  if (goal.repairTarget || recoveryLines(goal).length) return true;
   if (goal.autoResumedAt) return true;
   if (!auditorSurfaceSuppressed(goal.id) && goal.pendingTasks && goal.pendingTasks.length > 0
     && pendingTasksFingerprint(goal.pendingTasks) !== deliveredPendingTasks.get(goal.id)) return true;
@@ -2152,7 +2153,7 @@ export function continuationPrompt(goal: Goal, opts: { includeRestartDetail?: bo
     .replace(/\$\{NEXT_PENDING_TASK_BLOCK\}/g, () => nextBlock)
     .replace(/\$\{LONG_RUNNING_JUDGMENT_POLICY\}/g, () => LONG_RUNNING_JUDGMENT_POLICY)
     .replace(/\$\{ACTIVE_EXECUTION_QUESTION_GUIDANCE\}/g, () => ACTIVE_EXECUTION_QUESTION_GUIDANCE)
-    .replace(/\$\{DYNAMIC_DIRECTIVES\}/g, () => dynamicDirectives);
+    .replace(/\$\{DYNAMIC_DIRECTIVES\}/g, () => dynamicDirectives) + recoveryLines(goal).map(line => `\n\n${line}`).join('');
 }
 
 /* ------------------------------------------------------------------ */

@@ -55,6 +55,7 @@ import {
 } from "./goal-recovery-inventory.js";
 import type { AuditDisplayProgress } from "./goal-loop-display.js";
 import { buildUiStatusCard } from './goal-loop-display.js';
+import { recoveryLines } from './submission-recovery.js';
 import { projectUiStatus } from './ui-status.js';
 import { sanitizePauseProse } from './quota-retry.js';
 import { currentUiStatusContext } from './loops/goal-ui.js';
@@ -552,6 +553,7 @@ async function cmdStatus(ctx: ExtensionContext): Promise<void> {
   const view = goalWorkView(g, state);
   const lines = [
     ...buildUiStatusCard(statusState, uiStatus, uiContext.now, undefined, process.stdout.columns || 80, false),
+    ...recoveryLines(g),
     '', 'Saved workflow and diagnostics:',
     `${view.lifecycle === "waiting" ? waitingStatusLabel(isPersistenceDegraded()) : statusLabel(g.status)}: ${sanitizeDisplayText(g.objective)}`,
     buildWorkLifecycleSummary({ ...state, loop: undefined }),
@@ -3690,7 +3692,7 @@ function formatStoredAuditLifecycle(
 function cmdGllaStatus(ctx: ExtensionContext): void {
   const uiContext = currentUiStatusContext(ctx);
   const status = projectUiStatus(state, uiContext);
-  const lines: string[] = [...buildUiStatusCard(state, status, uiContext.now, undefined, process.stdout.columns || 80, false), '', 'Saved workflow and diagnostics:'];
+  const lines: string[] = [...(state.goal ? recoveryLines(state.goal) : []), ...buildUiStatusCard(state, status, uiContext.now, undefined, process.stdout.columns || 80, false), '', 'Saved workflow and diagnostics:'];
   // v0.35.15: name a frozen supervisor FIRST — it changes how every other
   // line reads (nothing automatic will fire while this is set).
   if (typeof state.supervisorPausedAt === "number") {

@@ -1085,6 +1085,7 @@ export interface ObjectiveProvenance {
 }
 
 export interface Goal {
+  submissionRecovery?: import('./submission-recovery.js').SubmissionRecovery;
   id: string;
   objective: string;
   status: Status;

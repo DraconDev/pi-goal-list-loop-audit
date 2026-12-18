@@ -59,6 +59,7 @@
   "scripts": {
     "check": "tsc --noEmit",
     "test": "node scripts/run-tests.mjs",
+    "test:completion-recovery": "bun test tests/completion-recovery.test.ts -t",
     "test:fast": "node scripts/run-tests.mjs",
     "test:slow": "node scripts/run-tests.mjs --slow",
     "test:changed": "node scripts/run-tests.mjs --changed",
