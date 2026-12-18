@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.41.7 — systematic completion-submission recovery (2026-12-18)
+
+- Repairable `/goal` and `/list` completion refusals now identify the offending fields, expected evidence shape, and safe correction without dispatching an audit or fabricating a verdict.
+- Repeated submission errors are scoped by goal and contract revision, remain visible through status and continuation, block refusal-only pauses, and clear before detached audit admission.
+- Added isolated recovery lifecycle coverage for diagnostics, reloads, list items, genuine blockers, and independent audit disapproval. The release toolchain pins Bun 1.3.14 so the full gate runs with its required capabilities.
+
 ## 0.41.6 — durable command saves and safer terminal cleanup (2026-12-12)
 
 - Supervisor, wipe, queue and loop refinement commands now report refused journal writes and restore prior state. Queue cleanup retains sidecar backups until the save succeeds.
