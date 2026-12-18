@@ -288,7 +288,7 @@
         "revision": { "type": "integer", "minimum": 0 },
         "attempts": { "type": "integer", "minimum": 1 },
         "issues": {
-          "type": "array", "maxItems": 32,
+          "type": "array", "maxItems": 40,
           "items": { "type": "object", "required": ["field", "expected", "reason"], "properties": { "field": { "type": "string" }, "expected": { "type": "string" }, "reason": { "type": "string" } } }
         }
       }
