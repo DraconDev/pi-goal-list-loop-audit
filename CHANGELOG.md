@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.41.8 — keep long verification checks running (2026-12-20)
+
+- The heartbeat no longer parks a completion claim while its mechanical checks or their retry are still running. The detached auditor starts only after those checks pass.
+- Recovery still detects a missing worker after verification ends. Regression tests cover both healthy and stale sessions.
+
 ## 0.41.7 — systematic completion-submission recovery (2026-12-18)
 
 - Repairable `/goal` and `/list` completion refusals now identify the offending fields, expected evidence shape, and safe correction without dispatching an audit or fabricating a verdict.
