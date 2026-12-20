@@ -349,6 +349,7 @@ import {
 import { consumeRecoveryResume } from "../goal-recovery.js"; // decomposition step 3 (v0.34.111)
 import {
   createGoalHeartbeat,
+  withMechanicalPreAudit,
   endSubagentHangProbe,
   markSubagentHangProgress,
   startHeartbeat,
@@ -1457,9 +1458,12 @@ function registerAgentTools(pi: any): void {
         }
         const mechanicalResult = observedCover
           ? { passed: true, outcome: "pass" as const, receipts: observedCover }
-          : await runMechanicalPreAuditChecks(ctx.cwd, mechanicalCmds, undefined, signal, undefined, {
-            loadScale: settings.mechanicalLoadScale !== false,
-          });
+          : await withMechanicalPreAudit(
+              { generation: auditGeneration, goalId: auditGoalId, attemptId: auditAttemptId },
+              () => runMechanicalPreAuditChecks(ctx.cwd, mechanicalCmds, undefined, signal, undefined, {
+                loadScale: settings.mechanicalLoadScale !== false,
+              }),
+            );
         if (mechanicalResult.passed && mechanicalResult.receipts?.length) {
           // v0.39.70: keep what GLLA just proved. The receipts ride the claim
           // (fenced to this working tree) so the auditor quotes them instead

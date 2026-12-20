@@ -468,6 +468,28 @@ function strandedQuietMs(): number {
   return Date.now() - honest;
 }
 
+// Contract commands (including their retry) run under the mechanical
+// runner's own timeouts BEFORE a job directory exists. Track only that
+// bounded await, never the later launch or a persisted "starting" phase.
+type PreAuditOwner = { generation: number; goalId: string; attemptId: string };
+let mechanicalOwner: PreAuditOwner | undefined;
+
+export async function withMechanicalPreAudit<T>(owner: PreAuditOwner, run: () => Promise<T>): Promise<T> {
+  mechanicalOwner = owner;
+  try {
+    return await run();
+  } finally {
+    if (mechanicalOwner === owner) mechanicalOwner = undefined;
+  }
+}
+
+function runningMechanicalPreAudit(): boolean {
+  return mechanicalOwner !== undefined
+    && mechanicalOwner.generation === flags.sessionGeneration
+    && mechanicalOwner.goalId === state.goal?.id
+    && mechanicalOwner.attemptId === state.goal.pendingCompletion?.attemptId;
+}
+
 function zombieRunSilentMs(): number {
   return zombieRunSilentMsOverride ?? ZOMBIE_RUN_SILENT_MS;
 }
@@ -1510,6 +1532,7 @@ function heartbeatTick(): void {
       && strandedQuietMs() >= 90_000
       && !!state.goal?.pendingCompletion?.attemptId
       && flags.completionAuditInFlight
+      && !runningMechanicalPreAudit()
       && !auditorWorkerLiveForAttempt(knownCtx.cwd, state.goal.pendingCompletion.attemptId);
   } catch { staleWorkerlessInFlight = false; }
   if (
@@ -1872,6 +1895,7 @@ function heartbeatTick(): void {
       ? Date.now() - attemptEvidenceAt
       : strandedQuietMs();
   const strandedWorkerlessInFlight = strandedSilentMs >= 90_000 && !!strandedClaim?.attemptId && flags.completionAuditInFlight
+    && !runningMechanicalPreAudit()
     && !auditorWorkerLiveForAttempt(ctx.cwd, strandedClaim.attemptId);
   if (
     state.goal?.status === "auditing" &&

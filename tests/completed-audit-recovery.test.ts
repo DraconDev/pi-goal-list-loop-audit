@@ -7,7 +7,7 @@ import path from "node:path";
 import activate, { __testOnlyResetOwnerSession, __testOnlyResetStaleFlag, __testOnlyLoadState, __testOnlySetLastActivityAt, __testOnlySetLastRealActivityAt } from "../extensions/loops/goal.js";
 import { markCompletionAuditRecoveryPending, parkCompletionAuditRecovery } from "../extensions/goal-recovery.js";
 import { runAuditorFallbackWithPolicy } from "../extensions/goal-loop-auditor-process.js";
-import { __testOnlyHeartbeatTick } from "../extensions/goal-heartbeat.js";
+import { __testOnlyHeartbeatTick, withMechanicalPreAudit } from "../extensions/goal-heartbeat.js";
 import { __testOnlyResetAuditorSurface } from "../extensions/loops/goal-auditor-surface.js";
 import { archivedGoalPath, readState, type Goal, type State } from "../extensions/goal-loop-core.js";
 import { buildWidgetLines, buildStatusText } from "../extensions/goal-loop-display.js";
@@ -431,6 +431,12 @@ test("S5: workerless in-flight claim parks under the stale latch via stale-latch
   const runtime = globalThis as typeof globalThis & { completionAuditInFlight: boolean };
   runtime.completionAuditInFlight = true;
   try {
+    await withMechanicalPreAudit({ generation: globalThis.sessionGeneration, goalId: g.id, attemptId: "saved-claim" }, async () => {
+      __testOnlyHeartbeatTick(); await tick(120);
+      assert.equal(readState(cwd).goal?.status, "auditing", "a long mechanical check needs no worker directory");
+      assert.ok(!events(cwd).some(e => e.type === "stranded_audit_recovered"));
+    });
+    // Once the gates finish, a lost launch is recoverable on the next tick.
     __testOnlyHeartbeatTick(); await tick(120);
     const restored = readState(cwd).goal;
     assert.equal(restored?.status, "paused");
@@ -456,6 +462,12 @@ test("workerless in-flight claim without a verdict parks via workerless-in-fligh
   runtime.completionAuditInFlight = true;
   try {
     assert.equal(auditorWorkerLiveForAttempt(cwd, "saved-claim"), false, "no job dir means no worker");
+    await withMechanicalPreAudit({ generation: globalThis.sessionGeneration, goalId: g.id, attemptId: "saved-claim" }, async () => {
+      __testOnlyHeartbeatTick(); await tick(120);
+      assert.equal(readState(cwd).goal?.status, "auditing", "a long mechanical check needs no worker directory");
+      assert.ok(!events(cwd).some(e => e.type === "stranded_audit_recovered"));
+    });
+    // Once the gates finish, a lost launch is recoverable on the next tick.
     __testOnlyHeartbeatTick(); await tick(120);
     const restored = readState(cwd).goal;
     assert.equal(restored?.status, "paused");
